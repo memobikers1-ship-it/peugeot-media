@@ -28,7 +28,7 @@ class MainActivity : Activity() {
         val title = TextView(this).apply {
             text = "PEUGEOT MEDIA"
             textSize = 28f
-            setTextColor(foreground)
+            setTextColor(this@MainActivity.foreground)
             gravity = Gravity.CENTER
             letterSpacing = 0.08f
         }
@@ -66,7 +66,7 @@ class MainActivity : Activity() {
         val title = TextView(this).apply {
             text = heading
             textSize = 16f
-            setTextColor(foreground)
+            setTextColor(this@MainActivity.foreground)
         }
         val description = TextView(this).apply {
             text = detail
