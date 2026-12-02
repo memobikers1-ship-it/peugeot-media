@@ -26,14 +26,14 @@ class MainActivity : Activity() {
         }
 
         val title = TextView(this).apply {
-            text = "PEUGEOT MEDIA"
+            text = "ON THE ROAD MUSIC"
             textSize = 28f
             setTextColor(this@MainActivity.foreground)
             gravity = Gravity.CENTER
             letterSpacing = 0.08f
         }
         val subtitle = TextView(this).apply {
-            text = "TU MÚSICA. TUS RADIOS. TU CAMINO."
+            text = "YOUR MUSIC. YOUR ROAD."
             textSize = 12f
             setTextColor(muted)
             gravity = Gravity.CENTER
