@@ -484,6 +484,17 @@ class MainActivity : Activity() {
         })
         col.addView(head, lp(b = 12))
 
+        if (source == "spotify") {
+            val controls = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            controls.addView(ghostButton("⏮") { skipSpotify(false) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(5) })
+            controls.addView(button(if (spotifyPlaying) "Ⅱ  Pausar" else "▶  Reanudar") { togglePlay() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.5f).apply { leftMargin = dp(5); rightMargin = dp(5) })
+            controls.addView(ghostButton("⏭") { skipSpotify(true) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(5) })
+            col.addView(controls, lp(b = 14))
+        }
+
         val searchCard = card()
         searchCard.addView(label("Buscar música", 17f, cText, true))
         searchCard.addView(label("Canciones, artistas, álbumes y playlists", 12f, cMuted).apply {
@@ -655,6 +666,15 @@ class MainActivity : Activity() {
         row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(label("▶", 16f, cGreen, true))
         return row
+    }
+
+    private fun skipSpotify(next: Boolean) {
+        Thread {
+            val code = if (next) spotify.next() else spotify.previous()
+            runOnUiThread {
+                if (code !in 200..299) toast("No se pudo cambiar de canción (código $code).")
+            }
+        }.start()
     }
 
     private fun playSpotifyItem(item: SpotifySearchItem) {
