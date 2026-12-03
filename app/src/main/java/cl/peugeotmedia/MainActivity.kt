@@ -37,6 +37,7 @@ import android.view.ViewOutlineProvider
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -539,7 +540,7 @@ class MainActivity : Activity() {
                 setTextColor(if (selected) Color.WHITE else cText)
                 gravity = Gravity.CENTER
                 setPadding(dp(17), dp(10), dp(17), dp(10))
-                background = rounded(if (selected) cGreen else cCard, 24, if (selected) cGreen else cLine)
+                background = rounded(if (selected) cGreen else cSurface, 24, if (selected) cGreen else cLine)
                 isClickable = true
                 setOnClickListener {
                     if (spotifySearchFilter != value) {
