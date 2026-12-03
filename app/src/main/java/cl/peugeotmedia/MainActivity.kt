@@ -193,7 +193,7 @@ class MainActivity : Activity() {
                 .setDescription("Descargando actualización")
                 .setMimeType("application/vnd.android.package-archive")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "on-the-road-media-$version.apk")
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "on-the-road-media-$version.apk")
             downloadedId = (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
             getSharedPreferences("updater", MODE_PRIVATE).edit().putLong("download_id", downloadedId).apply()
             updateAction?.text = "DESCARGANDO ACTUALIZACIÓN…"
