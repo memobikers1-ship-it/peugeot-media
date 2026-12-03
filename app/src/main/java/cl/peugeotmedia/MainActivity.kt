@@ -1,12 +1,23 @@
 package cl.peugeotmedia
 
 import android.app.Activity
+import android.app.DownloadManager
+import android.app.AlertDialog
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import android.os.Build
+import android.provider.Settings
 import android.os.Bundle
 import android.content.Intent
 import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Environment
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -22,6 +33,16 @@ class MainActivity : Activity() {
     private val green = Color.rgb(29, 185, 84)
     private var player: MediaPlayer? = null
     private var status: TextView? = null
+    private var updateAction: TextView? = null
+    private var downloadedId: Long = -1L
+    private val currentVersion = "0.4.0"
+    private val updateJsonUrl = "https://raw.githubusercontent.com/memobikers1-ship-it/peugeot-media/main/latest.json"
+    private val apkUrl = "https://github.com/memobikers1-ship-it/peugeot-media/releases/latest/download/app-release.apk"
+    private val downloadReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) == downloadedId) installDownloadedApk()
+        }
+    }
 
     private data class Station(val name: String, val frequency: String, val area: String, val url: String?, val website: String)
     private val stations = listOf(
@@ -82,10 +103,102 @@ class MainActivity : Activity() {
         root.addView(label("TUS ACCESOS", 17f, Color.WHITE, true).apply { gravity = Gravity.START; setPadding(0, 8, 0, 10) })
         root.addView(section("☆  FAVORITOS", "Tus emisoras y accesos guardados · próximamente"))
         root.addView(section("♫  ECUALIZADOR", "Ajustes de sonido · próximamente"))
-        root.addView(section("↻  ACTUALIZACIONES", "Actualización dentro de la aplicación · en desarrollo"))
-        root.addView(label("VERSIÓN 0.4.0 · INTERFAZ EN DESARROLLO", 10f, muted, false).apply { setPadding(0, 20, 0, 0) })
+        updateAction = label("↻  BUSCAR ACTUALIZACIONES", 15f, Color.WHITE, true).apply {
+            gravity = Gravity.START
+            setPadding(16, 16, 16, 16)
+            setBackgroundColor(panel)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { checkForUpdate(true) }
+        }
+        root.addView(updateAction, params(8))
+        root.addView(label("VERSIÓN $currentVersion", 10f, muted, false).apply { setPadding(0, 20, 0, 0) })
 
         setContentView(ScrollView(this).apply { setBackgroundColor(bg); addView(root) })
+        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(downloadReceiver, filter)
+        checkForUpdate(false)
+    }
+
+    private fun checkForUpdate(showUpToDate: Boolean) {
+        updateAction?.text = "↻  BUSCANDO ACTUALIZACIONES…"
+        Thread {
+            try {
+                val connection = URL(updateJsonUrl).openConnection() as HttpURLConnection
+                connection.connectTimeout = 10000
+                connection.readTimeout = 10000
+                val data = connection.inputStream.bufferedReader().use { it.readText() }
+                connection.disconnect()
+                val latest = JSONObject(data).getString("version")
+                val newer = compareVersions(latest, currentVersion) > 0
+                runOnUiThread {
+                    updateAction?.text = if (newer) "↻  NUEVA ACTUALIZACIÓN DISPONIBLE · $latest" else "↻  BUSCAR ACTUALIZACIONES"
+                    if (newer) AlertDialog.Builder(this)
+                        .setTitle("Nueva actualización disponible")
+                        .setMessage("ON THE ROAD MEDIA $latest está disponible. ¿Quieres descargarla e instalarla?")
+                        .setNegativeButton("Más tarde", null)
+                        .setPositiveButton("Actualizar ahora") { _, _ -> downloadUpdate(latest) }
+                        .show()
+                    else if (showUpToDate) Toast.makeText(this, "Ya tienes la última versión", Toast.LENGTH_LONG).show()
+                }
+            } catch (_: Exception) {
+                runOnUiThread {
+                    updateAction?.text = "↻  BUSCAR ACTUALIZACIONES"
+                    if (showUpToDate) Toast.makeText(this, "No se pudo comprobar la actualización. Revisa tu conexión.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun compareVersions(a: String, b: String): Int {
+        val x = a.split(".").map { it.toIntOrNull() ?: 0 }
+        val y = b.split(".").map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(x.size, y.size)) {
+            val d = (x.getOrElse(i) { 0 }) - (y.getOrElse(i) { 0 })
+            if (d != 0) return d
+        }
+        return 0
+    }
+
+    private fun downloadUpdate(version: String) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                AlertDialog.Builder(this)
+                    .setTitle("Permitir instalación")
+                    .setMessage("Activa 'Permitir instalar aplicaciones' para ON THE ROAD MEDIA y vuelve a tocar Actualizar.")
+                    .setPositiveButton("Abrir ajustes") { _, _ ->
+                        startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                    }
+                    .setNegativeButton("Cancelar", null).show()
+                return
+            }
+            val request = DownloadManager.Request(Uri.parse(apkUrl))
+                .setTitle("ON THE ROAD MEDIA $version")
+                .setDescription("Descargando actualización")
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "on-the-road-media-$version.apk")
+            downloadedId = (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+            Toast.makeText(this, "Descargando actualización…", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "No se pudo iniciar la descarga", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun installDownloadedApk() {
+        val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+        val uri = manager.getUriForDownloadedFile(downloadedId) ?: run {
+            Toast.makeText(this, "La descarga no se completó correctamente", Toast.LENGTH_LONG).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try { startActivity(intent) } catch (_: Exception) {
+            Toast.makeText(this, "No se pudo abrir el instalador de Android", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun openSpotify() {
@@ -151,6 +264,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         stopRadio("Radio detenida")
+        try { unregisterReceiver(downloadReceiver) } catch (_: Exception) { }
         super.onDestroy()
     }
 
