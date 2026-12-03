@@ -90,6 +90,13 @@ class MainActivity : Activity() {
     private var playlists: List<Playlist>? = null
     private var playlistsError: String? = null
     private var playlistsLoading = false
+    private var spotifySearchResults: List<SpotifySearchItem>? = null
+    private var spotifySearchError: String? = null
+    private var recentTracks: List<SpotifySearchItem>? = null
+    private var recentError: String? = null
+    private var spotifySearchQuery = ""
+    private var spotifySearchLoading = false
+    private var recentLoading = false
     private val images = LruCache<String, Bitmap>(60)
 
     private var updateRow: TextView? = null
@@ -477,6 +484,65 @@ class MainActivity : Activity() {
         })
         col.addView(head, lp(b = 12))
 
+        val searchCard = card()
+        searchCard.addView(label("Buscar música", 17f, cText, true))
+        searchCard.addView(label("Canciones, artistas, álbumes y playlists", 12f, cMuted).apply {
+            setPadding(0, dp(3), 0, dp(10))
+        })
+        val searchLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val searchInput = EditText(this).apply {
+            hint = "¿Qué quieres escuchar?"
+            setHintTextColor(cMuted)
+            setTextColor(cText)
+            textSize = 14f
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT
+            background = rounded(cBg, 12, cLine)
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            setText(spotifySearchQuery)
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+                    spotifySearchQuery = text.toString()
+                    runSpotifySearch()
+                    true
+                } else false
+            }
+        }
+        searchLine.addView(searchInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        searchLine.addView(button("Buscar") {
+            spotifySearchQuery = searchInput.text.toString()
+            runSpotifySearch()
+        }.apply { setPadding(dp(14), dp(11), dp(14), dp(11)) }, lp(w = ViewGroup.LayoutParams.WRAP_CONTENT, l = 8))
+        searchCard.addView(searchLine)
+        col.addView(searchCard, lp(b = 14))
+
+        val found = spotifySearchResults
+        if (spotifySearchLoading) col.addView(label("Buscando en Spotify…", 13f, cMuted).apply { setPadding(0, 0, 0, dp(10)) })
+        else if (found != null) {
+            col.addView(label("RESULTADOS", 11f, cGreen, true).apply { setPadding(0, 0, 0, dp(8)) })
+            found.forEach { col.addView(spotifyResultRow(it), lp(b = 7)) }
+        } else if (spotifySearchError != null) {
+            col.addView(label(spotifySearchError!!, 13f, cMuted).apply { setPadding(0, 0, 0, dp(10)) })
+        }
+
+        if (recentTracks == null && !recentLoading && recentError == null) loadRecentlyPlayed()
+        if (recentTracks != null && recentTracks!!.isNotEmpty()) {
+            col.addView(label("ESCUCHADO RECIENTEMENTE", 11f, cGreen, true).apply {
+                setPadding(0, dp(4), 0, dp(8))
+            })
+            recentTracks!!.take(5).forEach { col.addView(spotifyResultRow(it), lp(b = 7)) }
+        } else if (recentLoading) {
+            col.addView(label("Cargando lo que escuchaste recientemente…", 13f, cMuted).apply { setPadding(0, 0, 0, dp(10)) })
+        } else if (recentError != null) {
+            col.addView(label("Para ver tu historial, vuelve a conectar Spotify y acepta el permiso de actividad reciente.", 12f, cMuted).apply {
+                setPadding(0, 0, 0, dp(10))
+            })
+        }
+
         val list = playlists
         val error = playlistsError
         when {
@@ -511,6 +577,109 @@ class MainActivity : Activity() {
             }
         }
         return scroll(col)
+    }
+
+    private fun runSpotifySearch() {
+        val q = spotifySearchQuery.trim()
+        if (q.isEmpty()) {
+            spotifySearchResults = null
+            spotifySearchError = null
+            renderTab()
+            return
+        }
+        spotifySearchLoading = true
+        spotifySearchError = null
+        renderTab()
+        Thread {
+            try {
+                spotifySearchResults = spotify.search(q)
+                spotifySearchError = null
+            } catch (e: Exception) {
+                spotifySearchResults = null
+                spotifySearchError = e.message ?: "No se pudo buscar en Spotify."
+            }
+            spotifySearchLoading = false
+            runOnUiThread { if (tab == 1) renderTab() }
+        }.start()
+    }
+
+    private fun loadRecentlyPlayed() {
+        recentLoading = true
+        Thread {
+            try {
+                recentTracks = spotify.recentlyPlayed()
+                recentError = null
+            } catch (e: Exception) {
+                recentTracks = emptyList()
+                recentError = e.message ?: "No se pudo cargar el historial."
+            }
+            recentLoading = false
+            runOnUiThread { if (tab == 1) renderTab() }
+        }.start()
+    }
+
+    private fun spotifyResultRow(item: SpotifySearchItem): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(8), dp(12), dp(8))
+            background = ripple(rounded(cSurface, 14, cLine))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { playSpotifyItem(item) }
+        }
+        val cover = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(cSurface2)
+        }
+        row.addView(cover, LinearLayout.LayoutParams(dp(52), dp(52)))
+        item.imageUrl?.let { loadImage(it, cover) }
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, dp(8), 0)
+        }
+        info.addView(label(item.name, 14f, cText, true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        val typeLabel = when (item.type) {
+            "track" -> "Canción"
+            "artist" -> "Artista"
+            "album" -> "Álbum"
+            else -> "Playlist"
+        }
+        info.addView(label(listOf(typeLabel, item.subtitle).filter { it.isNotBlank() }.joinToString(" · "), 12f, cMuted).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(label("▶", 16f, cGreen, true))
+        return row
+    }
+
+    private fun playSpotifyItem(item: SpotifySearchItem) {
+        controller?.pause()
+        source = "spotify"
+        spotifyTitle = item.name
+        spotifyPlaying = true
+        updateMini()
+        Thread {
+            val code = spotify.playItem(item.uri, item.type)
+            runOnUiThread {
+                if (code !in 200..299) {
+                    spotifyPlaying = false
+                    updateMini()
+                    toast(
+                        when (code) {
+                            401 -> "Tu sesión venció. Desconecta y vuelve a conectar Spotify."
+                            403 -> "Spotify no permitió reproducir. Comprueba tu cuenta Premium."
+                            404 -> "Abre Spotify y activa un dispositivo de reproducción."
+                            else -> "No se pudo reproducir (código $code)."
+                        }
+                    )
+                }
+            }
+        }.start()
     }
 
     private fun loadPlaylists() {
