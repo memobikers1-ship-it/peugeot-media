@@ -116,10 +116,11 @@ class SpotifyClient(context: Context) {
     }
 
     @Throws(Exception::class)
-    fun search(query: String): List<SpotifySearchItem> {
+    fun search(query: String, filter: String = "all"): List<SpotifySearchItem> {
         val token = accessToken() ?: throw IllegalStateException("Tu sesión de Spotify venció. Vuelve a conectar.")
         val q = URLEncoder.encode(query.trim(), "UTF-8")
-        val (status, body) = request("GET", "https://api.spotify.com/v1/search?q=$q&type=track,artist,album,playlist&limit=10", token)
+        val searchTypes = if (filter == "all") "track,artist,album,playlist" else filter
+        val (status, body) = request("GET", "https://api.spotify.com/v1/search?q=$q&type=$searchTypes&limit=10", token)
         if (status !in 200..299) throw IllegalStateException("Spotify respondió con el código $status")
         val root = JSONObject(body)
         val out = ArrayList<SpotifySearchItem>()
