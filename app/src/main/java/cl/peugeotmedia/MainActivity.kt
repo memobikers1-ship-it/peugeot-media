@@ -1,39 +1,98 @@
 package cl.peugeotmedia
 
 import android.app.Activity
-import android.app.DownloadManager
 import android.app.AlertDialog
+import android.app.DownloadManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
-import android.content.IntentFilter
-import android.os.Build
-import android.provider.Settings
-import android.os.Bundle
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
-import android.media.AudioAttributes
-import android.media.MediaPlayer
+import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.os.Environment
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
+import android.provider.Settings
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.util.LruCache
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executor
 
 class MainActivity : Activity() {
-    private val bg = Color.rgb(8, 9, 12)
-    private val panel = Color.rgb(25, 27, 33)
-    private val muted = Color.rgb(165, 172, 184)
-    private val red = Color.rgb(235, 25, 48)
-    private val green = Color.rgb(29, 185, 84)
-    private var player: MediaPlayer? = null
-    private var status: TextView? = null
-    private var updateAction: TextView? = null
+    private val cBg = Color.parseColor("#0B0D10")
+    private val cSurface = Color.parseColor("#14171C")
+    private val cSurface2 = Color.parseColor("#1B1F26")
+    private val cLine = Color.parseColor("#262B33")
+    private val cText = Color.parseColor("#F2F3F5")
+    private val cMuted = Color.parseColor("#9AA1AD")
+    private val cAccent = Color.parseColor("#FFB020")
+    private val cOnAccent = Color.parseColor("#1A1305")
+    private val cGreen = Color.parseColor("#1DB954")
+    private val badgeColors = intArrayOf(
+        Color.parseColor("#1F5A99"), Color.parseColor("#8A2B2B"), Color.parseColor("#23694A"),
+        Color.parseColor("#55389A"), Color.parseColor("#8A5A12"), Color.parseColor("#1E6466"),
+        Color.parseColor("#9A3E6B"), Color.parseColor("#3D4A8A")
+    )
+
+    private lateinit var spotify: SpotifyClient
+    private var controller: MediaController? = null
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+
+    private lateinit var body: FrameLayout
+    private lateinit var tabViews: List<TextView>
+    private lateinit var miniBar: LinearLayout
+    private lateinit var miniBadge: TextView
+    private lateinit var miniTitle: TextView
+    private lateinit var miniSub: TextView
+    private lateinit var miniButton: PlayPauseView
+
+    private var tab = 0
+    private var source = ""
+    private var currentRadioId = ""
+    private var currentRadioName = ""
+    private var spotifyTitle = ""
+    private var spotifyPlaying = false
+    private var query = ""
+    private var stationList: LinearLayout? = null
+
+    private var playlists: List<Playlist>? = null
+    private var playlistsError: String? = null
+    private var playlistsLoading = false
+    private val images = LruCache<String, Bitmap>(60)
+
+    private var updateRow: TextView? = null
     private var downloadedId: Long = -1L
     private var currentVersion = "0.0.0"
     private val updateJsonUrl = "https://raw.githubusercontent.com/memobikers1-ship-it/peugeot-media/main/latest.json"
@@ -42,90 +101,593 @@ class MainActivity : Activity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) == downloadedId) {
                 val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-                val query = DownloadManager.Query().setFilterById(downloadedId)
-                manager.query(query).use { cursor ->
+                val q = DownloadManager.Query().setFilterById(downloadedId)
+                manager.query(q).use { cursor ->
                     if (cursor.moveToFirst()) {
                         val column = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
                         val result = if (column >= 0) cursor.getInt(column) else -1
                         if (result == DownloadManager.STATUS_SUCCESSFUL) installDownloadedApk()
-                        else runOnUiThread { Toast.makeText(this@MainActivity, "La descarga falló. Intenta nuevamente.", Toast.LENGTH_LONG).show() }
+                        else runOnUiThread { toast("La descarga falló. Intenta nuevamente.") }
                     }
                 }
             }
         }
     }
 
-    private val stations = Stations.all
-
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        spotify = SpotifyClient(this)
         currentVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0"
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 22, 18, 24)
-            setBackgroundColor(bg)
+            setBackgroundColor(cBg)
         }
-        root.addView(label("ON THE ROAD", 27f, Color.WHITE, true))
-        root.addView(label("MEDIA  •  YOUR MEDIA. YOUR ROAD.", 11f, muted, false).apply { setPadding(0, 3, 0, 20) })
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            v.setPadding(
+                insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                insets.systemWindowInsetRight, insets.systemWindowInsetBottom
+            )
+            insets
+        }
 
-        val spotify = LinearLayout(this).apply {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(6))
+        }
+        val logo = label("♪", 20f, cOnAccent, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(cAccent, 12)
+        }
+        header.addView(logo, LinearLayout.LayoutParams(dp(40), dp(40)))
+        val titles = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 18, 18, 18)
-            setBackgroundColor(Color.rgb(13, 34, 23))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { openSpotify() }
+            setPadding(dp(12), 0, 0, 0)
         }
-        spotify.addView(label("●  SPOTIFY", 22f, green, true))
-        spotify.addView(label("Tu música, playlists, álbumes y artistas", 14f, Color.WHITE, false).apply { setPadding(0, 8, 0, 0) })
-        spotify.addView(label("ABRIR SPOTIFY  ›", 13f, green, true).apply { setPadding(0, 14, 0, 0) })
-        root.addView(spotify, params(14))
+        titles.addView(label("On The Road", 20f, cText, true))
+        titles.addView(label("MEDIA", 11f, cAccent, true).apply { letterSpacing = 0.25f })
+        header.addView(titles)
+        root.addView(header)
 
-        root.addView(label("RADIOS DE CHILE", 19f, Color.WHITE, true).apply { gravity = Gravity.START; setPadding(0, 8, 0, 4) })
-        root.addView(label("Temuco y La Araucanía · emisoras nacionales", 12f, muted, false).apply { gravity = Gravity.START; setPadding(0, 0, 0, 12) })
-
-        status = label("Selecciona una emisora", 13f, muted, false).apply {
-            setPadding(12, 12, 12, 12)
-            setBackgroundColor(panel)
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
         }
-        root.addView(status, params(10))
-
-        stations.forEach { station -> root.addView(stationCard(station)) }
-
-        val stop = label("■  DETENER RADIO", 13f, Color.WHITE, true).apply {
-            setPadding(16, 14, 16, 14)
-            setBackgroundColor(Color.rgb(48, 50, 58))
-            setOnClickListener { stopRadio("Radio detenida") }
+        val names = listOf("Radios", "Spotify", "Ajustes")
+        tabViews = names.mapIndexed { index, name ->
+            label(name, 14f, cMuted, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(10), 0, dp(10))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { selectTab(index) }
+            }
         }
-        root.addView(stop, params(18))
+        tabViews.forEach { tabs.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) }) }
+        root.addView(tabs)
 
-        root.addView(label("TUS ACCESOS", 17f, Color.WHITE, true).apply { gravity = Gravity.START; setPadding(0, 8, 0, 10) })
-        root.addView(section("☆  FAVORITOS", "Tus emisoras y accesos guardados · próximamente"))
-        root.addView(section("♫  ECUALIZADOR", "Ajustes de sonido · próximamente"))
-        updateAction = label("↻  BUSCAR ACTUALIZACIONES", 15f, Color.WHITE, true).apply {
-            gravity = Gravity.START
-            setPadding(16, 16, 16, 16)
-            setBackgroundColor(panel)
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { checkForUpdate(true) }
+        body = FrameLayout(this)
+        root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        miniBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(cSurface2, 20, cLine)
+            visibility = View.GONE
         }
-        root.addView(updateAction, params(8))
-        root.addView(label("VERSIÓN $currentVersion", 10f, muted, false).apply { setPadding(0, 20, 0, 0) })
+        miniBadge = label("", 14f, Color.WHITE, true).apply { gravity = Gravity.CENTER }
+        miniBar.addView(miniBadge, LinearLayout.LayoutParams(dp(44), dp(44)))
+        val miniText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, dp(8), 0)
+        }
+        miniTitle = label("", 15f, cText, true).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END }
+        miniSub = label("", 12f, cMuted)
+        miniText.addView(miniTitle)
+        miniText.addView(miniSub)
+        miniBar.addView(miniText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        miniButton = PlayPauseView(this)
+        miniButton.setOnClickListener { togglePlay() }
+        miniBar.addView(miniButton, LinearLayout.LayoutParams(dp(44), dp(44)))
+        root.addView(miniBar, lp(l = 12, t = 4, r = 12, b = 12))
 
-        setContentView(ScrollView(this).apply { setBackgroundColor(bg); addView(root) })
+        setContentView(root)
+
         val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadReceiver, filter, Context.RECEIVER_EXPORTED)
         else registerReceiver(downloadReceiver, filter)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+
+        connectController()
+        selectTab(0)
+        handleIntent(intent)
         checkForUpdate(false)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    override fun onDestroy() {
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controller = null
+        try { unregisterReceiver(downloadReceiver) } catch (_: Exception) { }
+        super.onDestroy()
+    }
+
+    // ---------- Player (shared with Android Auto through RadioService) ----------
+
+    private fun connectController() {
+        val token = SessionToken(this, ComponentName(this, RadioService::class.java))
+        val future = MediaController.Builder(this, token).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            try {
+                val c = future.get()
+                controller = c
+                c.addListener(object : Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        updateMini()
+                        refreshRadioList()
+                    }
+
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        updateMini()
+                    }
+                })
+            } catch (_: Exception) {
+            }
+        }, Executor { command -> runOnUiThread(command) })
+    }
+
+    private fun playStation(s: Station) {
+        val c = controller
+        if (c == null) {
+            toast("Conectando el reproductor. Intenta de nuevo en un momento.")
+            return
+        }
+        pauseSpotifyQuietly()
+        source = "radio"
+        currentRadioId = s.id
+        currentRadioName = s.name
+        c.setMediaItem(s.toBrowseItem())
+        c.prepare()
+        c.play()
+        updateMini()
+        refreshRadioList()
+    }
+
+    private fun togglePlay() {
+        if (source == "radio") {
+            val c = controller ?: return
+            if (c.isPlaying) c.pause() else {
+                if (c.playbackState == Player.STATE_IDLE) c.prepare()
+                c.play()
+            }
+        } else if (source == "spotify") {
+            val want = !spotifyPlaying
+            spotifyPlaying = want
+            updateMini()
+            Thread {
+                val code = if (want) spotify.resume() else spotify.pause()
+                if (code !in 200..299) runOnUiThread {
+                    spotifyPlaying = !want
+                    updateMini()
+                    toast("Spotify no respondió. Abre la app de Spotify e intenta de nuevo.")
+                }
+            }.start()
+        }
+    }
+
+    private fun pauseSpotifyQuietly() {
+        if (spotifyPlaying) {
+            spotifyPlaying = false
+            Thread { spotify.pause() }.start()
+        }
+    }
+
+    private fun updateMini() {
+        miniBar.visibility = if (source.isEmpty()) View.GONE else View.VISIBLE
+        if (source == "radio") {
+            val c = controller
+            val buffering = c != null && c.playWhenReady && c.playbackState == Player.STATE_BUFFERING
+            val playing = c != null && c.isPlaying
+            miniTitle.text = currentRadioName
+            miniSub.text = when {
+                c?.playerError != null -> "Sin señal"
+                buffering -> "Conectando…"
+                playing -> "En vivo"
+                else -> "En pausa"
+            }
+            miniBadge.text = Stations.byId(currentRadioId)?.initials ?: ""
+            miniBadge.background = rounded(badgeColor(currentRadioId), 12)
+            miniButton.playing = playing || buffering
+        } else if (source == "spotify") {
+            miniTitle.text = spotifyTitle
+            miniSub.text = "Spotify"
+            miniBadge.text = "♪"
+            miniBadge.setTextColor(cGreen)
+            miniBadge.background = rounded(Color.parseColor("#14301F"), 12)
+            miniButton.playing = spotifyPlaying
+        }
+    }
+
+    // ---------- Tabs ----------
+
+    private fun selectTab(index: Int) {
+        tab = index
+        tabViews.forEachIndexed { i, view ->
+            val on = i == index
+            view.setTextColor(if (on) cOnAccent else cMuted)
+            view.background = rounded(if (on) cAccent else cSurface, 14, if (on) null else cLine)
+        }
+        renderTab()
+    }
+
+    private fun renderTab() {
+        body.removeAllViews()
+        stationList = null
+        updateRow = null
+        when (tab) {
+            0 -> body.addView(radiosView())
+            1 -> body.addView(spotifyView())
+            else -> body.addView(settingsView())
+        }
+    }
+
+    // ---------- Radios ----------
+
+    private fun radiosView(): View {
+        val col = column()
+        col.addView(label("Radios de Chile", 20f, cText, true))
+        col.addView(label("Temuco, La Araucanía y emisoras nacionales", 13f, cMuted).apply { setPadding(0, dp(2), 0, dp(12)) })
+        val search = EditText(this).apply {
+            hint = "Buscar radio"
+            setHintTextColor(cMuted)
+            setTextColor(cText)
+            textSize = 15f
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT
+            background = rounded(cSurface, 14, cLine)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setText(query)
+        }
+        col.addView(search, lp(b = 12))
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        stationList = box
+        col.addView(box)
+        fillStations(box)
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                query = s?.toString().orEmpty()
+                fillStations(box)
+            }
+        })
+        return scroll(col)
+    }
+
+    private fun refreshRadioList() {
+        stationList?.let { fillStations(it) }
+    }
+
+    private fun fillStations(box: LinearLayout) {
+        box.removeAllViews()
+        val q = normalize(query)
+        val list = Stations.all.filter { q.isEmpty() || normalize(it.name).contains(q) || normalize(it.detail).contains(q) }
+        if (list.isEmpty()) {
+            box.addView(label("No hay radios con ese nombre.", 14f, cMuted).apply { setPadding(0, dp(16), 0, 0) })
+            return
+        }
+        list.forEach { box.addView(stationRow(it), lp(b = 8)) }
+    }
+
+    private fun stationRow(s: Station): View {
+        val selected = source == "radio" && currentRadioId == s.id
+        val live = selected && controller?.isPlaying == true
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(14), dp(10))
+            background = ripple(rounded(if (selected) cSurface2 else cSurface, 16, if (selected) cAccent else cLine))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { playStation(s) }
+        }
+        val badge = label(s.initials, 14f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(badgeColor(s.id), 12)
+        }
+        row.addView(badge, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, dp(8), 0)
+        }
+        info.addView(label(s.name, 16f, cText, true))
+        info.addView(label(s.detail, 12f, cMuted))
+        row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            if (live) label("● EN VIVO", 11f, cAccent, true) else label("›", 22f, cMuted),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+        return row
+    }
+
+    // ---------- Spotify ----------
+
+    private fun spotifyView(): View {
+        val col = column()
+        if (!spotify.isConnected) {
+            col.addView(label("Conecta tu Spotify", 20f, cText, true))
+            col.addView(label("Tus playlists aparecerán aquí y sonarán con tu cuenta Premium.", 14f, cMuted).apply { setPadding(0, dp(4), 0, dp(14)) })
+            val steps = card()
+            steps.addView(label("Antes de conectar, una sola vez:", 14f, cText, true))
+            steps.addView(label("1. Entra a developer.spotify.com/dashboard y crea una app.", 13f, cMuted).apply { setPadding(0, dp(8), 0, 0) })
+            steps.addView(label("2. En \"Redirect URIs\" agrega exactamente esto:", 13f, cMuted).apply { setPadding(0, dp(6), 0, 0) })
+            steps.addView(label(SpotifyClient.REDIRECT, 14f, cAccent, true).apply {
+                setTextIsSelectable(true)
+                setPadding(0, dp(4), 0, 0)
+            })
+            steps.addView(label("3. Marca \"Web API\" y guarda. Copia el Client ID y pégalo abajo.", 13f, cMuted).apply { setPadding(0, dp(6), 0, 0) })
+            col.addView(steps, lp(b = 14))
+            val input = EditText(this).apply {
+                hint = "Client ID"
+                setHintTextColor(cMuted)
+                setTextColor(cText)
+                textSize = 15f
+                isSingleLine = true
+                inputType = InputType.TYPE_CLASS_TEXT
+                background = rounded(cSurface, 14, cLine)
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                setText(spotify.clientId)
+            }
+            col.addView(input, lp(b = 12))
+            col.addView(button("Conectar con Spotify") {
+                val id = input.text.toString().trim()
+                if (id.length < 16) {
+                    toast("Pega el Client ID completo de tu app de Spotify.")
+                } else {
+                    spotify.clientId = id
+                    openUri(spotify.buildAuthUri())
+                }
+            })
+            return scroll(col)
+        }
+
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(label("Tus playlists", 20f, cText, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(label("Actualizar", 13f, cAccent, true).apply {
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            isClickable = true
+            setOnClickListener {
+                playlists = null
+                playlistsError = null
+                renderTab()
+            }
+        })
+        col.addView(head, lp(b = 12))
+
+        val list = playlists
+        val error = playlistsError
+        when {
+            list != null -> {
+                if (list.isEmpty()) col.addView(label("No encontramos playlists en tu cuenta.", 14f, cMuted))
+                list.forEach { col.addView(playlistRow(it), lp(b = 8)) }
+            }
+            error != null -> col.addView(label(error, 14f, cMuted))
+            else -> {
+                col.addView(label("Cargando tus playlists…", 14f, cMuted))
+                if (!playlistsLoading) loadPlaylists()
+            }
+        }
+        return scroll(col)
+    }
+
+    private fun loadPlaylists() {
+        playlistsLoading = true
+        Thread {
+            try {
+                playlists = spotify.playlists()
+                playlistsError = null
+            } catch (e: Exception) {
+                playlistsError = e.message ?: "No se pudieron cargar tus playlists."
+            }
+            playlistsLoading = false
+            runOnUiThread { if (tab == 1) renderTab() }
+        }.start()
+    }
+
+    private fun playlistRow(p: Playlist): View {
+        val selected = source == "spotify" && spotifyTitle == p.name
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(10), dp(14), dp(10))
+            background = ripple(rounded(if (selected) cSurface2 else cSurface, 16, if (selected) cGreen else cLine))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { playPlaylist(p) }
+        }
+        val cover = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(cSurface2)
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat())
+                }
+            }
+        }
+        row.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)))
+        p.imageUrl?.let { loadImage(it, cover) }
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, dp(8), 0)
+        }
+        info.addView(label(p.name, 16f, cText, true).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END })
+        info.addView(label(if (p.owner.isNotEmpty()) "De ${p.owner}" else "Playlist", 12f, cMuted))
+        row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(label("›", 22f, cMuted))
+        return row
+    }
+
+    private fun playPlaylist(p: Playlist) {
+        controller?.pause()
+        source = "spotify"
+        spotifyTitle = p.name
+        spotifyPlaying = true
+        updateMini()
+        Thread {
+            var code = spotify.play(p.uri)
+            if (code == 404) {
+                runOnUiThread {
+                    toast("Abriendo Spotify para activar el reproductor…")
+                    openSpotifyUri(p.uri)
+                }
+                try { Thread.sleep(3500) } catch (_: InterruptedException) { }
+                code = spotify.play(p.uri)
+            }
+            runOnUiThread {
+                if (code !in 200..299) {
+                    spotifyPlaying = false
+                    updateMini()
+                    toast(
+                        when (code) {
+                            403 -> "Spotify no permitió reproducir. Se necesita una cuenta Premium."
+                            404 -> "Abre la app de Spotify, reproduce algo una vez y vuelve a intentar."
+                            401 -> "Tu sesión de Spotify venció. Vuelve a conectar desde Ajustes."
+                            else -> "No se pudo reproducir en Spotify (código $code)."
+                        }
+                    )
+                }
+            }
+        }.start()
+    }
+
+    private fun handleIntent(i: Intent?) {
+        val data = i?.data ?: return
+        if (data.scheme == "cl.peugeotmedia" && data.host == "callback") {
+            setIntent(Intent(Intent.ACTION_MAIN))
+            selectTab(1)
+            toast("Conectando con Spotify…")
+            Thread {
+                val error = try { spotify.handleRedirect(data) } catch (e: Exception) { "No se pudo completar la conexión" }
+                runOnUiThread {
+                    if (error != null) toast(error) else toast("Spotify conectado")
+                    playlists = null
+                    playlistsError = null
+                    if (tab == 1) renderTab()
+                }
+            }.start()
+        }
+    }
+
+    private fun openSpotifyUri(uri: String) {
+        try {
+            startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+                    .setPackage("com.spotify.music")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Exception) {
+            toast("No se pudo abrir Spotify. ¿Está instalado?")
+        }
+    }
+
+    private fun openUri(uri: Uri) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri))
+        } catch (_: Exception) {
+            toast("No se pudo abrir el navegador.")
+        }
+    }
+
+    private fun loadImage(url: String, view: ImageView) {
+        view.tag = url
+        val cached = images.get(url)
+        if (cached != null) {
+            view.setImageBitmap(cached)
+            return
+        }
+        Thread {
+            try {
+                val connection = URL(url).openConnection() as HttpURLConnection
+                connection.connectTimeout = 8000
+                connection.readTimeout = 10000
+                val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                connection.disconnect()
+                if (bitmap != null) {
+                    images.put(url, bitmap)
+                    runOnUiThread { if (view.tag == url) view.setImageBitmap(bitmap) }
+                }
+            } catch (_: Exception) {
+            }
+        }.start()
+    }
+
+    // ---------- Settings & updates ----------
+
+    private fun settingsView(): View {
+        val col = column()
+        col.addView(label("Ajustes", 20f, cText, true), lp(b = 12))
+
+        val about = card()
+        about.addView(label("On The Road Media", 16f, cText, true))
+        about.addView(label("Versión $currentVersion", 13f, cMuted).apply { setPadding(0, dp(4), 0, 0) })
+        col.addView(about, lp(b = 12))
+
+        val update = label("Buscar actualizaciones", 15f, cText, true).apply {
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = ripple(rounded(cSurface, 16, cLine))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { checkForUpdate(true) }
+        }
+        updateRow = update
+        col.addView(update, lp(b = 12))
+
+        val auto = card()
+        auto.addView(label("Android Auto", 16f, cText, true))
+        auto.addView(
+            label(
+                "1. En la app de Android Auto, toca 10 veces en \"Versión\" para activar el modo desarrollador.\n" +
+                    "2. En el menú ⋮ abre \"Ajustes de desarrollador\" y activa \"Fuentes desconocidas\".\n" +
+                    "3. Conecta el celular al auto y busca On The Road Media entre las apps de música.",
+                13f, cMuted
+            ).apply {
+                setPadding(0, dp(8), 0, 0)
+                setLineSpacing(0f, 1.2f)
+            }
+        )
+        col.addView(auto, lp(b = 12))
+
+        if (spotify.isConnected) {
+            col.addView(ghostButton("Desconectar Spotify") {
+                spotify.disconnect()
+                playlists = null
+                playlistsError = null
+                toast("Spotify desconectado")
+                renderTab()
+            })
+        }
+        return scroll(col)
+    }
+
+    private fun setUpdateText(t: String) {
+        updateRow?.text = t
+    }
+
     private fun checkForUpdate(showUpToDate: Boolean) {
-        updateAction?.text = "↻  BUSCANDO ACTUALIZACIONES…"
+        setUpdateText("Buscando actualizaciones…")
         Thread {
             try {
                 val manifestUrl = "$updateJsonUrl?cache_bust=${System.currentTimeMillis()}"
@@ -139,19 +701,19 @@ class MainActivity : Activity() {
                 val latest = JSONObject(data).getString("version").trim()
                 val newer = compareVersions(latest, currentVersion) > 0
                 runOnUiThread {
-                    updateAction?.text = if (newer) "↻  NUEVA ACTUALIZACIÓN DISPONIBLE · $latest" else "↻  BUSCAR ACTUALIZACIONES"
+                    setUpdateText(if (newer) "Nueva actualización disponible · $latest" else "Buscar actualizaciones")
                     if (newer) AlertDialog.Builder(this)
                         .setTitle("Nueva actualización disponible")
-                        .setMessage("ON THE ROAD MEDIA $latest está disponible. ¿Quieres descargarla e instalarla?")
+                        .setMessage("On The Road Media $latest está disponible. ¿Quieres descargarla e instalarla?")
                         .setNegativeButton("Más tarde", null)
                         .setPositiveButton("Actualizar ahora") { _, _ -> downloadUpdate(latest) }
                         .show()
-                    else if (showUpToDate) Toast.makeText(this, "Ya tienes la última versión", Toast.LENGTH_LONG).show()
+                    else if (showUpToDate) toast("Ya tienes la última versión")
                 }
             } catch (_: Exception) {
                 runOnUiThread {
-                    updateAction?.text = "↻  BUSCAR ACTUALIZACIONES"
-                    if (showUpToDate) Toast.makeText(this, "No se pudo comprobar la actualización. Revisa tu conexión.", Toast.LENGTH_LONG).show()
+                    setUpdateText("Buscar actualizaciones")
+                    if (showUpToDate) toast("No se pudo comprobar la actualización. Revisa tu conexión.")
                 }
             }
         }.start()
@@ -172,7 +734,7 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
                 AlertDialog.Builder(this)
                     .setTitle("Permitir instalación")
-                    .setMessage("Activa 'Permitir instalar aplicaciones' para ON THE ROAD MEDIA y vuelve a tocar Actualizar.")
+                    .setMessage("Activa 'Permitir instalar aplicaciones' para On The Road Media y vuelve a tocar Actualizar.")
                     .setPositiveButton("Abrir ajustes") { _, _ ->
                         startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
                     }
@@ -180,24 +742,24 @@ class MainActivity : Activity() {
                 return
             }
             val request = DownloadManager.Request(Uri.parse(apkUrl))
-                .setTitle("ON THE ROAD MEDIA $version")
+                .setTitle("On The Road Media $version")
                 .setDescription("Descargando actualización")
                 .setMimeType("application/vnd.android.package-archive")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "on-the-road-media-$version.apk")
             downloadedId = (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
             getSharedPreferences("updater", MODE_PRIVATE).edit().putLong("download_id", downloadedId).apply()
-            updateAction?.text = "DESCARGANDO ACTUALIZACIÓN…"
-            Toast.makeText(this, "Descargando actualización. Al terminar se abrirá el instalador.", Toast.LENGTH_LONG).show()
+            setUpdateText("Descargando actualización…")
+            toast("Descargando actualización. Al terminar se abrirá el instalador.")
         } catch (_: Exception) {
-            Toast.makeText(this, "No se pudo iniciar la descarga", Toast.LENGTH_LONG).show()
+            toast("No se pudo iniciar la descarga")
         }
     }
 
     private fun installDownloadedApk() {
         val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
         val uri = manager.getUriForDownloadedFile(downloadedId) ?: run {
-            Toast.makeText(this, "La descarga no se completó correctamente", Toast.LENGTH_LONG).show()
+            toast("La descarga no se completó correctamente")
             return
         }
         val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
@@ -207,93 +769,106 @@ class MainActivity : Activity() {
         }
         try {
             startActivity(intent)
-            updateAction?.text = "INSTALADOR DE ANDROID ABIERTO"
+            setUpdateText("Instalador de Android abierto")
         } catch (_: Exception) {
-            Toast.makeText(this, "Android no pudo abrir el instalador. Revisa el permiso de instalar apps.", Toast.LENGTH_LONG).show()
+            toast("Android no pudo abrir el instalador. Revisa el permiso de instalar apps.")
         }
     }
 
-    private fun openSpotify() {
-        try {
-            val launch = packageManager.getLaunchIntentForPackage("com.spotify.music")
-            if (launch != null) startActivity(launch)
-            else startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.spotify.music")))
-        } catch (_: Exception) {
-            Toast.makeText(this, "No se pudo abrir Spotify", Toast.LENGTH_LONG).show()
-        }
+    // ---------- UI helpers ----------
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
-    private fun stationCard(s: Station): View {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(16, 14, 16, 14)
-            setBackgroundColor(panel)
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
-                if (s.url != null) playRadio(s) else openStationWebsite(s)
-            }
-        }
-        card.addView(label(s.name, 16f, Color.WHITE, true).apply { gravity = Gravity.START })
-        val action = if (s.url != null) "TOCAR PARA ESCUCHAR" else "ABRIR SEÑAL OFICIAL"
-        card.addView(label("${s.frequency}  ·  ${s.area}  ·  $action", 11f, muted, false).apply { gravity = Gravity.START; setPadding(0, 5, 0, 0) })
-        return card.apply { layoutParams = params(8) }
-    }
+    private fun badgeColor(id: String): Int = badgeColors[Math.abs(id.hashCode()) % badgeColors.size]
 
-    private fun openStationWebsite(s: Station) {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(s.website)))
-        } catch (_: Exception) {
-            Toast.makeText(this, "No se pudo abrir la señal", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun playRadio(s: Station) {
-        stopRadio("Conectando con ${s.name}…")
-        try {
-            player = MediaPlayer().apply {
-                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                setDataSource(s.url)
-                setOnPreparedListener { it.start(); status?.text = "EN VIVO  •  ${s.name}" }
-                setOnErrorListener { _, _, _ ->
-                    stopRadio("No se pudo reproducir ${s.name}")
-                    Toast.makeText(this@MainActivity, "Señal no disponible en este momento", Toast.LENGTH_LONG).show()
-                    true
-                }
-                prepareAsync()
-            }
-        } catch (_: Exception) {
-            stopRadio("Error al conectar con la emisora")
-        }
-    }
-
-    private fun stopRadio(message: String) {
-        try { player?.stop() } catch (_: Exception) { }
-        player?.release()
-        player = null
-        status?.text = message
-    }
-
-    override fun onDestroy() {
-        stopRadio("Radio detenida")
-        try { unregisterReceiver(downloadReceiver) } catch (_: Exception) { }
-        super.onDestroy()
-    }
-
-    private fun label(t: String, z: Float, c: Int, bold: Boolean) = TextView(this).apply {
+    private fun label(t: String, size: Float, color: Int, bold: Boolean = false): TextView = TextView(this).apply {
         text = t
-        textSize = z
-        setTextColor(c)
+        textSize = size
+        setTextColor(color)
+        if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
+    private fun rounded(color: Int, radiusDp: Int, stroke: Int? = null): GradientDrawable = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radiusDp).toFloat()
+        if (stroke != null) setStroke(dp(1), stroke)
+    }
+
+    private fun ripple(base: Drawable): Drawable =
+        RippleDrawable(ColorStateList.valueOf(Color.parseColor("#33FFFFFF")), base, null)
+
+    private fun lp(
+        w: Int = ViewGroup.LayoutParams.MATCH_PARENT,
+        h: Int = ViewGroup.LayoutParams.WRAP_CONTENT,
+        l: Int = 0, t: Int = 0, r: Int = 0, b: Int = 0
+    ): LinearLayout.LayoutParams = LinearLayout.LayoutParams(w, h).apply { setMargins(dp(l), dp(t), dp(r), dp(b)) }
+
+    private fun column(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(8), dp(16), dp(16))
+    }
+
+    private fun scroll(content: View): ScrollView = ScrollView(this).apply {
+        isVerticalScrollBarEnabled = false
+        addView(content)
+    }
+
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        background = rounded(cSurface, 16, cLine)
+    }
+
+    private fun button(t: String, onClick: () -> Unit): TextView = label(t, 15f, cOnAccent, true).apply {
         gravity = Gravity.CENTER
-        if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
+        setPadding(0, dp(14), 0, dp(14))
+        background = ripple(rounded(cAccent, 14))
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onClick() }
     }
 
-    private fun section(title: String, detail: String): View {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 14, 16, 14); setBackgroundColor(panel) }
-        box.addView(label(title, 15f, Color.WHITE, true).apply { gravity = Gravity.START })
-        box.addView(label(detail, 11f, muted, false).apply { gravity = Gravity.START; setPadding(0, 5, 0, 0) })
-        return box.apply { layoutParams = params(8) }
+    private fun ghostButton(t: String, onClick: () -> Unit): TextView = label(t, 15f, cText, true).apply {
+        gravity = Gravity.CENTER
+        setPadding(0, dp(14), 0, dp(14))
+        background = ripple(rounded(cSurface, 14, cLine))
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onClick() }
     }
 
-    private fun params(bottom: Int) = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = bottom }
+    private inner class PlayPauseView(context: Context) : View(context) {
+        var playing: Boolean = false
+            set(value) {
+                field = value
+                invalidate()
+            }
+        private val circle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cAccent }
+        private val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cOnAccent }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            canvas.drawCircle(w / 2, h / 2, minOf(w, h) / 2, circle)
+            if (playing) {
+                val barW = w * 0.09f
+                val gap = w * 0.08f
+                val top = h * 0.32f
+                val bottom = h * 0.68f
+                canvas.drawRoundRect(RectF(w / 2 - gap - barW, top, w / 2 - gap, bottom), 3f, 3f, glyph)
+                canvas.drawRoundRect(RectF(w / 2 + gap, top, w / 2 + gap + barW, bottom), 3f, 3f, glyph)
+            } else {
+                val path = Path()
+                path.moveTo(w * 0.40f, h * 0.30f)
+                path.lineTo(w * 0.72f, h * 0.50f)
+                path.lineTo(w * 0.40f, h * 0.70f)
+                path.close()
+                canvas.drawPath(path, glyph)
+            }
+        }
+    }
 }

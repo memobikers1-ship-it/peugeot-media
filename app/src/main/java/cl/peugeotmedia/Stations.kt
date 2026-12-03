@@ -1,28 +1,72 @@
 package cl.peugeotmedia
 
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import java.text.Normalizer
+
+fun normalize(s: String): String =
+    Normalizer.normalize(s, Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "")
+        .lowercase()
+        .replace(Regex("[^a-z0-9]"), "")
+
 data class Station(
     val name: String,
-    val frequency: String,
-    val area: String,
-    val url: String?,
-    val website: String
+    val detail: String,
+    val queries: List<String>,
+    val knownUrls: List<String> = emptyList()
 ) {
     val id: String get() = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+
+    val initials: String
+        get() {
+            val words = name.split(' ', '-')
+                .filter { it.isNotEmpty() && it.first().isLetterOrDigit() && !it.equals("Radio", ignoreCase = true) }
+            val letters = words.take(2).map { it.first().uppercaseChar() }.joinToString("")
+            return if (letters.isNotEmpty()) letters else name.take(2).uppercase()
+        }
+
+    fun toBrowseItem(): MediaItem = MediaItem.Builder()
+        .setMediaId(id)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(name)
+                .setSubtitle(detail)
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION)
+                .build()
+        )
+        .build()
 }
 
 object Stations {
-    val all = listOf(
-        Station("UFRO Radio", "89.3 FM", "Temuco", null, "https://www.ufromedios.cl/ufroradio/"),
-        Station("Radio Bío-Bío", "88.1 FM", "Temuco", "https://unlimited5-us.dps.live/biobiosantiago/aac/icecast.audio", "https://www.biobiochile.cl/"),
-        Station("Radio Araucana", "95.9 FM", "Temuco", null, "https://radioaraucana.cl/"),
-        Station("Radio Futuro", "104.7 FM", "Temuco", "https://playerservices.streamtheworld.com/api/livestream-redirect/FUTURO_SC.mp3", "https://envivo.futuro.cl/"),
-        Station("Rock & Pop", "93.5 FM", "Temuco", null, "https://www.rockandpop.cl/"),
-        Station("Radio Pudahuel", "90.3 FM", "Temuco", null, "https://www.pudahuel.cl/"),
-        Station("Cooperativa", "103.1 FM", "Temuco", null, "https://www.cooperativa.cl/"),
-        Station("La Retro 80s Chile", "Online", "Chile", "https://s2.radio.co:80/s9ecef4f68/listen", "https://s2.radio.co:80/s9ecef4f68/listen")
+    val all: List<Station> = listOf(
+        Station("Radio Bío-Bío", "88.1 FM · Temuco", listOf("Radio Bío-Bío", "Biobio", "Bio Bio"),
+            listOf("https://unlimited5-us.dps.live/biobiosantiago/aac/icecast.audio")),
+        Station("Radio Futuro", "104.7 FM · Temuco", listOf("Futuro"),
+            listOf("https://playerservices.streamtheworld.com/api/livestream-redirect/FUTURO_SC.mp3")),
+        Station("Rock & Pop", "93.5 FM · Temuco", listOf("Rock & Pop", "Rock and Pop", "Rock&Pop")),
+        Station("Radio Pudahuel", "90.3 FM · Temuco", listOf("Pudahuel")),
+        Station("Cooperativa", "103.1 FM · Temuco", listOf("Cooperativa")),
+        Station("UFRO Radio", "89.3 FM · Temuco", listOf("UFRO", "Ufroradio")),
+        Station("Radio Araucana", "95.9 FM · Temuco", listOf("Araucana")),
+        Station("La Retro 80s Chile", "Online · Chile", listOf("Retro 80"),
+            listOf("https://s2.radio.co:80/s9ecef4f68/listen")),
+        Station("ADN Radio", "Nacional · Noticias", listOf("ADN")),
+        Station("Radio Carolina", "Nacional · Pop", listOf("Carolina")),
+        Station("Radio Corazón", "Nacional · Clásicos", listOf("Corazón", "Corazon")),
+        Station("Radio Concierto", "Nacional · Pop y rock", listOf("Concierto")),
+        Station("FM Dos", "Nacional · Adulto contemporáneo", listOf("FM Dos", "FMDOS")),
+        Station("Radio Imagina", "Nacional · Pop", listOf("Imagina")),
+        Station("Los 40", "Nacional · Éxitos", listOf("Los 40", "Los40")),
+        Station("Radioactiva", "Nacional · Rock", listOf("Radioactiva", "Radio Activa")),
+        Station("Oasis FM", "Nacional · Retro", listOf("Oasis")),
+        Station("Radio Zero", "Nacional · Pop", listOf("Zero")),
+        Station("Radio Duna", "Nacional · Pop", listOf("Duna")),
+        Station("Radio Agricultura", "Nacional · Noticias", listOf("Agricultura")),
+        Station("Radio Beethoven", "Nacional · Clásica", listOf("Beethoven"))
     )
-
-    val playable: List<Station> get() = all.filter { it.url != null }
 
     fun byId(id: String): Station? = all.firstOrNull { it.id == id }
 }
