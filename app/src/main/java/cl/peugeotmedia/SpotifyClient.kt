@@ -114,10 +114,37 @@ class SpotifyClient(context: Context) {
     }
 
     /** Returns the HTTP status code. 2xx means it worked. */
-    fun play(contextUri: String): Int {
+    fun play(contextUri: String, deviceId: String? = null): Int {
         val token = accessToken() ?: return 401
         val body = JSONObject().put("context_uri", contextUri).toString()
-        return request("PUT", "https://api.spotify.com/v1/me/player/play", token, body).first
+        val suffix = if (deviceId != null) "?device_id=" + URLEncoder.encode(deviceId, "UTF-8") else ""
+        return request("PUT", "https://api.spotify.com/v1/me/player/play$suffix", token, body).first
+    }
+
+    /** Devices Spotify can play on (phone app, speakers...). Phone first. Empty when none is available. */
+    fun devices(): List<String> {
+        val token = accessToken() ?: return emptyList()
+        val (status, body) = request("GET", "https://api.spotify.com/v1/me/player/devices", token)
+        if (status !in 200..299) return emptyList()
+        val array = try { JSONObject(body).optJSONArray("devices") } catch (_: Exception) { null } ?: return emptyList()
+        val phones = ArrayList<String>()
+        val others = ArrayList<String>()
+        for (i in 0 until array.length()) {
+            val d = array.optJSONObject(i) ?: continue
+            val id = d.optString("id")
+            if (id.isEmpty() || d.optBoolean("is_restricted", false)) continue
+            val active = d.optBoolean("is_active", false)
+            val list = if (d.optString("type").equals("Smartphone", true)) phones else others
+            if (active) list.add(0, id) else list.add(id)
+        }
+        return phones + others
+    }
+
+    /** Moves playback to a device (wakes it up) so the next play call works. */
+    fun transfer(deviceId: String): Int {
+        val token = accessToken() ?: return 401
+        val body = JSONObject().put("device_ids", org.json.JSONArray().put(deviceId)).put("play", false).toString()
+        return request("PUT", "https://api.spotify.com/v1/me/player", token, body).first
     }
 
     fun resume(): Int {

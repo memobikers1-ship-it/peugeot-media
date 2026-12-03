@@ -549,12 +549,30 @@ class MainActivity : Activity() {
         Thread {
             var code = spotify.play(p.uri)
             if (code == 404) {
-                runOnUiThread {
-                    toast("Abriendo Spotify para activar el reproductor…")
-                    openSpotifyUri(p.uri)
+                // No active device: use the phone's Spotify if it is already known to Spotify.
+                var device = spotify.devices().firstOrNull()
+                if (device == null) {
+                    runOnUiThread {
+                        toast("Abriendo Spotify para activar el reproductor…")
+                        openSpotifyUri(p.uri)
+                    }
+                    // Give Spotify time to start and register as a device, then come back.
+                    for (i in 0 until 6) {
+                        try { Thread.sleep(2000) } catch (_: InterruptedException) { }
+                        device = spotify.devices().firstOrNull()
+                        if (device != null) break
+                    }
+                    if (device != null) runOnUiThread { bringToFront() }
                 }
-                try { Thread.sleep(3500) } catch (_: InterruptedException) { }
-                code = spotify.play(p.uri)
+                if (device != null) {
+                    spotify.transfer(device)
+                    try { Thread.sleep(600) } catch (_: InterruptedException) { }
+                    code = spotify.play(p.uri, device)
+                    if (code == 404) {
+                        try { Thread.sleep(1500) } catch (_: InterruptedException) { }
+                        code = spotify.play(p.uri, device)
+                    }
+                }
             }
             runOnUiThread {
                 if (code !in 200..299) {
@@ -563,7 +581,7 @@ class MainActivity : Activity() {
                     toast(
                         when (code) {
                             403 -> "Spotify no permitió reproducir. Se necesita una cuenta Premium."
-                            404 -> "Abre la app de Spotify, reproduce algo una vez y vuelve a intentar."
+                            404 -> "Spotify no está activo. Abre la app de Spotify, pon cualquier canción un segundo y vuelve a intentar."
                             401 -> "Tu sesión de Spotify venció. Vuelve a conectar desde Ajustes."
                             else -> "No se pudo reproducir en Spotify (código $code)."
                         }
@@ -589,6 +607,15 @@ class MainActivity : Activity() {
                 }
             }.start()
         }
+    }
+
+    private fun bringToFront() {
+        try {
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            )
+        } catch (_: Exception) { }
     }
 
     private fun openSpotifyUri(uri: String) {
