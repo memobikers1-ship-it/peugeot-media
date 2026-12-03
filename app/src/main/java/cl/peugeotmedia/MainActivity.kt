@@ -323,8 +323,9 @@ class MainActivity : Activity() {
         tab = index
         tabViews.forEachIndexed { i, view ->
             val on = i == index
-            view.setTextColor(if (on) cOnAccent else cMuted)
-            view.background = rounded(if (on) cAccent else cSurface, 14, if (on) null else cLine)
+            val activeColor = if (index == 1) cGreen else cAccent
+            view.setTextColor(if (on) (if (index == 1) Color.WHITE else cOnAccent) else cMuted)
+            view.background = rounded(if (on) activeColor else cSurface, 14, if (on) null else cLine)
         }
         renderTab()
     }
@@ -464,8 +465,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        head.addView(label("Tus playlists", 20f, cText, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        head.addView(label("Actualizar", 13f, cAccent, true).apply {
+        head.addView(label("Tus playlists", 22f, cText, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(label("Actualizar", 13f, cGreen, true).apply {
             setPadding(dp(8), dp(8), dp(8), dp(8))
             isClickable = true
             setOnClickListener {
@@ -481,7 +482,27 @@ class MainActivity : Activity() {
         when {
             list != null -> {
                 if (list.isEmpty()) col.addView(label("No encontramos playlists en tu cuenta.", 14f, cMuted))
-                list.forEach { col.addView(playlistRow(it), lp(b = 8)) }
+                else {
+                    col.addView(label("TU BIBLIOTECA", 11f, cGreen, true).apply {
+                        letterSpacing = 0.12f
+                        setPadding(0, dp(4), 0, dp(12))
+                    })
+                    val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                    list.chunked(2).forEach { pair ->
+                        val line = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.TOP
+                        }
+                        pair.forEachIndexed { index, playlist ->
+                            line.addView(playlistTile(playlist), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                if (index == 0) rightMargin = dp(7) else leftMargin = dp(7)
+                            })
+                        }
+                        if (pair.size == 1) line.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = dp(7) })
+                        grid.addView(line, lp(b = 14))
+                    }
+                    col.addView(grid)
+                }
             }
             error != null -> col.addView(label(error, 14f, cMuted))
             else -> {
@@ -506,13 +527,11 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun playlistRow(p: Playlist): View {
-        val selected = source == "spotify" && spotifyTitle == p.name
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(10), dp(14), dp(10))
-            background = ripple(rounded(if (selected) cSurface2 else cSurface, 16, if (selected) cGreen else cLine))
+    private fun playlistTile(p: Playlist): View {
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(12))
+            background = ripple(rounded(Color.parseColor("#181B20"), 14))
             isClickable = true
             isFocusable = true
             setOnClickListener { playPlaylist(p) }
@@ -523,21 +542,22 @@ class MainActivity : Activity() {
             clipToOutline = true
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat())
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(8).toFloat())
                 }
             }
         }
-        row.addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)))
+        tile.addView(cover, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(132)))
         p.imageUrl?.let { loadImage(it, cover) }
-        val info = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), 0, dp(8), 0)
-        }
-        info.addView(label(p.name, 16f, cText, true).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END })
-        info.addView(label(if (p.owner.isNotEmpty()) "De ${p.owner}" else "Playlist", 12f, cMuted))
-        row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(label("›", 22f, cMuted))
-        return row
+        tile.addView(label(p.name, 14f, cText, true).apply {
+            setPadding(0, dp(10), 0, dp(3))
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        tile.addView(label(if (p.owner.isNotEmpty()) "De ${p.owner}" else "Playlist", 12f, cMuted).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        return tile
     }
 
     private fun playPlaylist(p: Playlist) {
