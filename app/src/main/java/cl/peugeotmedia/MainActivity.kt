@@ -40,7 +40,18 @@ class MainActivity : Activity() {
     private val apkUrl = "https://github.com/memobikers1-ship-it/peugeot-media/releases/latest/download/app-release.apk"
     private val downloadReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) == downloadedId) installDownloadedApk()
+            if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) == downloadedId) {
+                val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+                val query = DownloadManager.Query().setFilterById(downloadedId)
+                manager.query(query).use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val column = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                        val result = if (column >= 0) cursor.getInt(column) else -1
+                        if (result == DownloadManager.STATUS_SUCCESSFUL) installDownloadedApk()
+                        else runOnUiThread { Toast.makeText(this@MainActivity, "La descarga falló. Intenta nuevamente.", Toast.LENGTH_LONG).show() }
+                    }
+                }
+            }
         }
     }
 
@@ -116,7 +127,7 @@ class MainActivity : Activity() {
 
         setContentView(ScrollView(this).apply { setBackgroundColor(bg); addView(root) })
         val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadReceiver, filter, Context.RECEIVER_EXPORTED)
         else registerReceiver(downloadReceiver, filter)
         checkForUpdate(false)
     }
@@ -180,7 +191,9 @@ class MainActivity : Activity() {
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "on-the-road-media-$version.apk")
             downloadedId = (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
-            Toast.makeText(this, "Descargando actualización…", Toast.LENGTH_LONG).show()
+            getSharedPreferences("updater", MODE_PRIVATE).edit().putLong("download_id", downloadedId).apply()
+            updateAction?.text = "DESCARGANDO ACTUALIZACIÓN…"
+            Toast.makeText(this, "Descargando actualización. Al terminar se abrirá el instalador.", Toast.LENGTH_LONG).show()
         } catch (_: Exception) {
             Toast.makeText(this, "No se pudo iniciar la descarga", Toast.LENGTH_LONG).show()
         }
@@ -192,12 +205,16 @@ class MainActivity : Activity() {
             Toast.makeText(this, "La descarga no se completó correctamente", Toast.LENGTH_LONG).show()
             return
         }
-        val intent = Intent(Intent.ACTION_VIEW).apply {
+        val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
+            putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        try { startActivity(intent) } catch (_: Exception) {
-            Toast.makeText(this, "No se pudo abrir el instalador de Android", Toast.LENGTH_LONG).show()
+        try {
+            startActivity(intent)
+            updateAction?.text = "INSTALADOR DE ANDROID ABIERTO"
+        } catch (_: Exception) {
+            Toast.makeText(this, "Android no pudo abrir el instalador. Revisa el permiso de instalar apps.", Toast.LENGTH_LONG).show()
         }
     }
 
