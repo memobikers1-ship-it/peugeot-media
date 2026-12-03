@@ -526,13 +526,16 @@ class MainActivity : Activity() {
         }
         searchLine.addView(searchInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         searchLine.addView(button("Buscar") {
-            spotifySearchQuery = searchInput.text.toString()
+            spotifySearchQuery = searchInput.text.toString().trim()
             runSpotifySearch()
         }.apply { setPadding(dp(14), dp(11), dp(14), dp(11)) }, lp(w = ViewGroup.LayoutParams.WRAP_CONTENT, l = 8))
         searchCard.addView(searchLine)
         col.addView(searchCard, lp(b = 10))
 
-        val filterScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val filterScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            visibility = if (spotifySearchQuery.isBlank()) View.GONE else View.VISIBLE
+        }
         val filterLine = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -563,14 +566,37 @@ class MainActivity : Activity() {
         filterScroll.addView(filterLine)
         col.addView(filterScroll, lp(b = 14))
 
+        val searchResultsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val found = spotifySearchResults
-        if (spotifySearchLoading) col.addView(label("Buscando en Spotify…", 13f, cMuted).apply { setPadding(0, 0, 0, dp(10)) })
+        if (spotifySearchLoading) searchResultsBox.addView(label("Buscando en Spotify…", 13f, cMuted).apply { setPadding(0, 0, 0, dp(10)) })
         else if (found != null) {
-            col.addView(label("RESULTADOS", 11f, cGreen, true).apply { setPadding(0, 0, 0, dp(8)) })
-            found.forEach { col.addView(spotifyResultRow(it), lp(b = 7)) }
+            searchResultsBox.addView(label("RESULTADOS", 11f, cGreen, true).apply { setPadding(0, 0, 0, dp(8)) })
+            if (found.isEmpty()) searchResultsBox.addView(label("No encontramos resultados.", 13f, cMuted))
+            found.forEach { searchResultsBox.addView(spotifyResultRow(it), lp(b = 7)) }
         } else if (spotifySearchError != null) {
-            col.addView(label(spotifySearchError!!, 13f, cMuted).apply { setPadding(0, 0, 0, dp(10)) })
+            searchResultsBox.addView(label(spotifySearchError!!, 13f, cMuted).apply { setPadding(0, 0, 0, dp(10)) })
         }
+        searchResultsBox.visibility = if (spotifySearchQuery.isBlank()) View.GONE else View.VISIBLE
+        col.addView(searchResultsBox)
+
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                spotifySearchQuery = s?.toString().orEmpty()
+                val hasQuery = spotifySearchQuery.isNotBlank()
+                filterScroll.visibility = if (hasQuery) View.VISIBLE else View.GONE
+                if (!hasQuery) {
+                    spotifySearchResults = null
+                    spotifySearchError = null
+                    spotifySearchLoading = false
+                    searchResultsBox.removeAllViews()
+                    searchResultsBox.visibility = View.GONE
+                } else {
+                    searchResultsBox.visibility = View.VISIBLE
+                }
+            }
+        })
 
         if (recentMedia == null && !recentMediaLoading && recentMediaError == null) loadRecentlyPlayedMedia()
         col.addView(label("TU MÚSICA RECIENTE", 19f, cText, true).apply {
