@@ -301,15 +301,36 @@ class MainActivity : Activity() {
                 c.play()
             }
         } else if (source == "spotify") {
-            val want = !spotifyPlaying
-            spotifyPlaying = want
-            updateMini()
             Thread {
-                val code = if (want) spotify.resume() else spotify.pause()
-                if (code !in 200..299) runOnUiThread {
-                    spotifyPlaying = !want
-                    updateMini()
-                    toast("Spotify no respondió. Abre la app de Spotify e intenta de nuevo.")
+                try {
+                    val state = spotify.currentPlayback()
+                    if (state == null || !state.has("device") || state.isNull("device")) {
+                        runOnUiThread {
+                            spotifyPlaying = false
+                            updateMini()
+                            toast("No hay un dispositivo Spotify activo. Abre Spotify en este teléfono y selecciona Este teléfono.")
+                        }
+                        return@Thread
+                    }
+                    val want = !state.optBoolean("is_playing", false)
+                    val code = if (want) spotify.resume() else spotify.pause()
+                    runOnUiThread {
+                        if (code in 200..299) {
+                            spotifyPlaying = want
+                            updateMini()
+                        } else {
+                            spotifyPlaying = state.optBoolean("is_playing", false)
+                            updateMini()
+                            toast(when (code) {
+                                401 -> "Tu sesión de Spotify venció. Vuelve a conectar la cuenta."
+                                403 -> "Spotify no autorizó el control. Comprueba tu cuenta Premium."
+                                404 -> "Spotify no tiene un dispositivo activo. Abre Spotify y selecciona Este teléfono."
+                                else -> "Spotify no pudo ejecutar el control (código $code)."
+                            })
+                        }
+                    }
+                } catch (_: Exception) {
+                    runOnUiThread { toast("No se pudo consultar Spotify. Comprueba tu conexión e inténtalo de nuevo.") }
                 }
             }.start()
         }
@@ -1037,23 +1058,25 @@ class MainActivity : Activity() {
         spotifyTitle = item.name
         spotifyArtist = item.subtitle
         spotifyImageUrl = item.imageUrl
-        spotifyPlaying = true
+        spotifyPlaying = false
         updateMini()
         Thread {
             val code = spotify.playItem(item.uri, item.type)
             runOnUiThread {
-                if (code !in 200..299) {
+                if (code in 200..299) {
+                    spotifyPlaying = true
+                } else {
                     spotifyPlaying = false
-                    updateMini()
                     toast(
                         when (code) {
                             401 -> "Tu sesión venció. Desconecta y vuelve a conectar Spotify."
                             403 -> "Spotify no permitió reproducir. Comprueba tu cuenta Premium."
-                            404 -> "Abre Spotify y activa un dispositivo de reproducción."
+                            404 -> "No hay un dispositivo Spotify activo. Abre Spotify en este teléfono y selecciona Este teléfono."
                             else -> "No se pudo reproducir (código $code)."
                         }
                     )
                 }
+                updateMini()
             }
         }.start()
     }
