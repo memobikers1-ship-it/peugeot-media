@@ -160,16 +160,29 @@ class SpotifyClient(context: Context) {
     @Throws(Exception::class)
     fun artistAlbums(id: String): List<SpotifySearchItem> {
         val token = accessToken() ?: throw IllegalStateException("Tu sesión de Spotify venció. Vuelve a conectar.")
-        val (status, body) = request("GET", "https://api.spotify.com/v1/artists/$id/albums?include_groups=album,single,compilation&limit=10", token)
-        if (status !in 200..299) throw IllegalStateException("No se pudo cargar la discografía (código $status)")
-        val arr = JSONObject(body).optJSONArray("items") ?: return emptyList()
         val out = ArrayList<SpotifySearchItem>()
         val seen = HashSet<String>()
-        for (i in 0 until arr.length()) {
-            val a = arr.optJSONObject(i) ?: continue
-            val albumId = a.optString("id")
-            if (albumId.isBlank() || !seen.add(albumId)) continue
-            out.add(SpotifySearchItem(albumId, a.optString("name"), a.optString("release_date").take(4), a.optString("uri"), "album", pickImage(a)))
+        var offset = 0
+        var total = Int.MAX_VALUE
+        // Spotify devuelve como máximo 10 álbumes por página en este endpoint.
+        while (offset < total) {
+            val url = "https://api.spotify.com/v1/artists/$id/albums?include_groups=album,single,compilation&limit=10&offset=$offset"
+            val (status, body) = request("GET", url, token)
+            if (status !in 200..299) {
+                if (out.isEmpty()) throw IllegalStateException("No se pudo cargar la discografía (código $status)")
+                break
+            }
+            val page = JSONObject(body)
+            val arr = page.optJSONArray("items") ?: break
+            total = page.optInt("total", offset + arr.length())
+            for (i in 0 until arr.length()) {
+                val a = arr.optJSONObject(i) ?: continue
+                val albumId = a.optString("id")
+                if (albumId.isBlank() || !seen.add(albumId)) continue
+                out.add(SpotifySearchItem(albumId, a.optString("name"), a.optString("release_date").take(4), a.optString("uri"), "album", pickImage(a)))
+            }
+            if (arr.length() == 0) break
+            offset += arr.length()
         }
         return out
     }
