@@ -45,6 +45,11 @@ jobs:
         run: |
           keytool -list -v -keystore app/release-key.jks -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD" | grep -i "SHA1:" || true
 
+      - name: Download Spotify App Remote SDK
+        run: |
+          mkdir -p app/libs
+          curl -fL --retry 3 "https://github.com/spotify/android-sdk/releases/download/v0.8.0-appremote_v2.1.0-auth/spotify-app-remote-release-0.8.0.aar" -o app/libs/spotify-app-remote-release-0.8.0.aar
+
       - name: Build signed release APK
         env:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
