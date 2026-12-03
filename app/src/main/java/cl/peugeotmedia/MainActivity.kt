@@ -137,12 +137,15 @@ class MainActivity : Activity() {
         updateAction?.text = "↻  BUSCANDO ACTUALIZACIONES…"
         Thread {
             try {
-                val connection = URL(updateJsonUrl).openConnection() as HttpURLConnection
+                val manifestUrl = "$updateJsonUrl?cache_bust=${System.currentTimeMillis()}"
+                val connection = URL(manifestUrl).openConnection() as HttpURLConnection
                 connection.connectTimeout = 10000
                 connection.readTimeout = 10000
+                connection.setRequestProperty("Cache-Control", "no-cache, no-store")
+                connection.setRequestProperty("Pragma", "no-cache")
                 val data = connection.inputStream.bufferedReader().use { it.readText() }
                 connection.disconnect()
-                val latest = JSONObject(data).getString("version")
+                val latest = JSONObject(data).getString("version").trim()
                 val newer = compareVersions(latest, currentVersion) > 0
                 runOnUiThread {
                     updateAction?.text = if (newer) "↻  NUEVA ACTUALIZACIÓN DISPONIBLE · $latest" else "↻  BUSCAR ACTUALIZACIONES"
