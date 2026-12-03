@@ -10,6 +10,8 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 
+data class SpotifySearchItem(val id: String, val name: String, val subtitle: String, val uri: String, val type: String, val imageUrl: String?)
+
 data class Playlist(val id: String, val name: String, val owner: String, val imageUrl: String?) {
     val uri: String get() = "spotify:playlist:$id"
 }
@@ -113,6 +115,72 @@ class SpotifyClient(context: Context) {
         return out
     }
 
+    @Throws(Exception::class)
+    fun search(query: String): List<SpotifySearchItem> {
+        val token = accessToken() ?: throw IllegalStateException("Tu sesión de Spotify venció. Vuelve a conectar.")
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        val (status, body) = request("GET", "https://api.spotify.com/v1/search?q=$q&type=track,artist,album,playlist&limit=10", token)
+        if (status !in 200..299) throw IllegalStateException("Spotify respondió con el código $status")
+        val root = JSONObject(body)
+        val out = ArrayList<SpotifySearchItem>()
+        fun addItems(key: String, type: String) {
+            val arr = root.optJSONObject(key)?.optJSONArray("items") ?: return
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val id = item.optString("id")
+                val uri = item.optString("uri")
+                if (id.isEmpty() || uri.isEmpty()) continue
+                val subtitle = when (type) {
+                    "track", "album" -> item.optJSONArray("artists")?.let { a ->
+                        (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("name") }.joinToString(", ")
+                    }.orEmpty()
+                    "artist" -> "Artista"
+                    else -> "Playlist · " + item.optJSONObject("owner")?.optString("display_name").orEmpty()
+                }
+                val image = if (type == "track") pickImage(item.optJSONObject("album") ?: JSONObject()) else pickImage(item)
+                out.add(SpotifySearchItem(id, item.optString("name", "Sin título"), subtitle, uri, type, image))
+            }
+        }
+        addItems("tracks", "track")
+        addItems("artists", "artist")
+        addItems("albums", "album")
+        addItems("playlists", "playlist")
+        return out
+    }
+
+    @Throws(Exception::class)
+    fun recentlyPlayed(): List<SpotifySearchItem> {
+        val token = accessToken() ?: throw IllegalStateException("Tu sesión de Spotify venció. Vuelve a conectar.")
+        val (status, body) = request("GET", "https://api.spotify.com/v1/me/player/recently-played?limit=10", token)
+        if (status !in 200..299) throw IllegalStateException("No se pudo cargar lo reproducido recientemente (código $status)")
+        val arr = JSONObject(body).optJSONArray("items") ?: return emptyList()
+        val out = ArrayList<SpotifySearchItem>()
+        for (i in 0 until arr.length()) {
+            val track = arr.optJSONObject(i)?.optJSONObject("track") ?: continue
+            val artists = track.optJSONArray("artists")
+            val artistNames = if (artists == null) "" else (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.optString("name") }.joinToString(", ")
+            out.add(SpotifySearchItem(track.optString("id"), track.optString("name"), artistNames, track.optString("uri"), "track", pickImage(track.optJSONObject("album") ?: JSONObject())))
+        }
+        return out
+    }
+
+    fun playItem(uri: String, type: String): Int {
+        val token = accessToken() ?: return 401
+        val body = if (type == "track") JSONObject().put("uris", org.json.JSONArray().put(uri)).toString()
+                   else JSONObject().put("context_uri", uri).toString()
+        return request("PUT", "https://api.spotify.com/v1/me/player/play", token, body).first
+    }
+
+    fun next(): Int {
+        val token = accessToken() ?: return 401
+        return request("POST", "https://api.spotify.com/v1/me/player/next", token, "").first
+    }
+
+    fun previous(): Int {
+        val token = accessToken() ?: return 401
+        return request("POST", "https://api.spotify.com/v1/me/player/previous", token, "").first
+    }
+
     /** Returns the HTTP status code. 2xx means it worked. */
     fun play(contextUri: String): Int {
         val token = accessToken() ?: return 401
@@ -212,6 +280,6 @@ class SpotifyClient(context: Context) {
         private const val TOKEN_URL = "https://accounts.spotify.com/api/token"
         private const val B64 = Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
         private const val SCOPES =
-            "playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state"
+            "playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state user-read-recently-played"
     }
 }
