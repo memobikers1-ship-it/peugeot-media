@@ -309,14 +309,29 @@ class SpotifyClient(context: Context) {
         return request("PUT", "https://api.spotify.com/v1/me/player/play", token, body).first
     }
 
+    private fun activeDeviceId(token: String): Pair<Int, String?> {
+        val (status, body) = request("GET", "https://api.spotify.com/v1/me/player", token)
+        if (status == 204 || body.isBlank()) return status to null
+        if (status !in 200..299) return status to null
+        val device = JSONObject(body).optJSONObject("device") ?: return 404 to null
+        val id = device.optString("id").takeIf { it.isNotBlank() && it != "null" }
+        return if (id == null) 404 to null else 200 to id
+    }
+
     fun resume(): Int {
         val token = accessToken() ?: return 401
-        return request("PUT", "https://api.spotify.com/v1/me/player/play", token, "").first
+        val (status, deviceId) = activeDeviceId(token)
+        if (status !in 200..299 || deviceId == null) return if (status == 204) 404 else status
+        val url = "https://api.spotify.com/v1/me/player/play?device_id=" + URLEncoder.encode(deviceId, "UTF-8")
+        return request("PUT", url, token, "").first
     }
 
     fun pause(): Int {
         val token = accessToken() ?: return 401
-        return request("PUT", "https://api.spotify.com/v1/me/player/pause", token, "").first
+        val (status, deviceId) = activeDeviceId(token)
+        if (status !in 200..299 || deviceId == null) return if (status == 204) 404 else status
+        val url = "https://api.spotify.com/v1/me/player/pause?device_id=" + URLEncoder.encode(deviceId, "UTF-8")
+        return request("PUT", url, token, "").first
     }
 
     private fun pickImage(item: JSONObject): String? {
