@@ -487,41 +487,6 @@ class MainActivity : Activity() {
         })
         col.addView(head, lp(b = 12))
 
-        if (recentMedia == null && !recentMediaLoading && recentMediaError == null) loadRecentlyPlayedMedia()
-        col.addView(label("TU MÚSICA RECIENTE", 19f, cText, true).apply {
-            setPadding(0, dp(2), 0, dp(10))
-        })
-        when {
-            recentMediaLoading -> col.addView(label("Cargando tus discos y playlists…", 13f, cMuted).apply { setPadding(0, 0, 0, dp(12)) })
-            recentMediaError != null -> col.addView(label("No se pudieron cargar tus discos recientes. ${recentMediaError}", 12f, cMuted).apply { setPadding(0, 0, 0, dp(12)) })
-            recentMedia.isNullOrEmpty() -> col.addView(label("Cuando escuches álbumes o playlists en Spotify, aparecerán aquí.", 13f, cMuted).apply { setPadding(0, 0, 0, dp(12)) })
-            else -> {
-                val recentGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                recentMedia!!.take(8).chunked(2).forEach { pair ->
-                    val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                    pair.forEachIndexed { index, item ->
-                        line.addView(recentMediaTile(item), LinearLayout.LayoutParams(0, dp(76), 1f).apply {
-                            if (index == 0) rightMargin = dp(6) else leftMargin = dp(6)
-                        })
-                    }
-                    if (pair.size == 1) line.addView(View(this), LinearLayout.LayoutParams(0, dp(76), 1f).apply { leftMargin = dp(6) })
-                    recentGrid.addView(line, lp(b = 8))
-                }
-                col.addView(recentGrid, lp(b = 14))
-            }
-        }
-
-        if (source == "spotify") {
-            val controls = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-            }
-            controls.addView(ghostButton("⏮") { skipSpotify(false) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(5) })
-            controls.addView(button(if (spotifyPlaying) "Ⅱ  Pausar" else "▶  Reanudar") { togglePlay() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.5f).apply { leftMargin = dp(5); rightMargin = dp(5) })
-            controls.addView(ghostButton("⏭") { skipSpotify(true) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(5) })
-            col.addView(controls, lp(b = 14))
-        }
-
         val searchCard = card()
         searchCard.addView(label("Buscar música", 17f, cText, true))
         searchCard.addView(label("Canciones, artistas, álbumes y playlists", 12f, cMuted).apply {
@@ -565,6 +530,41 @@ class MainActivity : Activity() {
             found.forEach { col.addView(spotifyResultRow(it), lp(b = 7)) }
         } else if (spotifySearchError != null) {
             col.addView(label(spotifySearchError!!, 13f, cMuted).apply { setPadding(0, 0, 0, dp(10)) })
+        }
+
+        if (recentMedia == null && !recentMediaLoading && recentMediaError == null) loadRecentlyPlayedMedia()
+        col.addView(label("TU MÚSICA RECIENTE", 19f, cText, true).apply {
+            setPadding(0, dp(2), 0, dp(10))
+        })
+        when {
+            recentMediaLoading -> col.addView(label("Cargando tus discos y playlists…", 13f, cMuted).apply { setPadding(0, 0, 0, dp(12)) })
+            recentMediaError != null -> col.addView(label("No se pudieron cargar tus discos recientes. ${recentMediaError}", 12f, cMuted).apply { setPadding(0, 0, 0, dp(12)) })
+            recentMedia.isNullOrEmpty() -> col.addView(label("Cuando escuches álbumes o playlists en Spotify, aparecerán aquí.", 13f, cMuted).apply { setPadding(0, 0, 0, dp(12)) })
+            else -> {
+                val recentGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                recentMedia!!.take(8).chunked(2).forEach { pair ->
+                    val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    pair.forEachIndexed { index, item ->
+                        line.addView(recentMediaTile(item), LinearLayout.LayoutParams(0, dp(76), 1f).apply {
+                            if (index == 0) rightMargin = dp(6) else leftMargin = dp(6)
+                        })
+                    }
+                    if (pair.size == 1) line.addView(View(this), LinearLayout.LayoutParams(0, dp(76), 1f).apply { leftMargin = dp(6) })
+                    recentGrid.addView(line, lp(b = 8))
+                }
+                col.addView(recentGrid, lp(b = 14))
+            }
+        }
+
+        if (source == "spotify") {
+            val controls = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            controls.addView(ghostButton("⏮") { skipSpotify(false) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(5) })
+            controls.addView(button(if (spotifyPlaying) "Ⅱ  Pausar" else "▶  Reanudar") { togglePlay() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.5f).apply { leftMargin = dp(5); rightMargin = dp(5) })
+            controls.addView(ghostButton("⏭") { skipSpotify(true) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(5) })
+            col.addView(controls, lp(b = 14))
         }
 
         if (recentTracks == null && !recentLoading && recentError == null) loadRecentlyPlayed()
