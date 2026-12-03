@@ -98,6 +98,7 @@ class MainActivity : Activity() {
     private var recentMediaLoading = false
     private var recentError: String? = null
     private var spotifySearchQuery = ""
+    private var spotifySearchFilter = "track"
     private var spotifySearchLoading = false
     private var recentLoading = false
     private val images = LruCache<String, Bitmap>(60)
@@ -521,7 +522,38 @@ class MainActivity : Activity() {
             runSpotifySearch()
         }.apply { setPadding(dp(14), dp(11), dp(14), dp(11)) }, lp(w = ViewGroup.LayoutParams.WRAP_CONTENT, l = 8))
         searchCard.addView(searchLine)
-        col.addView(searchCard, lp(b = 14))
+        col.addView(searchCard, lp(b = 10))
+
+        val filterScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val filterLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val filters = listOf("Álbumes" to "album", "Artistas" to "artist", "Playlists" to "playlist", "Canciones" to "track")
+        filters.forEach { (title, value) ->
+            val selected = spotifySearchFilter == value
+            val chip = TextView(this).apply {
+                text = title
+                textSize = 13f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(if (selected) Color.WHITE else cText)
+                gravity = Gravity.CENTER
+                setPadding(dp(17), dp(10), dp(17), dp(10))
+                background = rounded(if (selected) cGreen else cCard, 24, if (selected) cGreen else cLine)
+                isClickable = true
+                setOnClickListener {
+                    if (spotifySearchFilter != value) {
+                        spotifySearchFilter = value
+                        if (spotifySearchQuery.isNotBlank()) runSpotifySearch() else renderTab()
+                    }
+                }
+            }
+            filterLine.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                rightMargin = dp(8)
+            })
+        }
+        filterScroll.addView(filterLine)
+        col.addView(filterScroll, lp(b = 14))
 
         val found = spotifySearchResults
         if (spotifySearchLoading) col.addView(label("Buscando en Spotify…", 13f, cMuted).apply { setPadding(0, 0, 0, dp(10)) })
@@ -630,7 +662,7 @@ class MainActivity : Activity() {
         renderTab()
         Thread {
             try {
-                spotifySearchResults = spotify.search(q)
+                spotifySearchResults = spotify.search(q, spotifySearchFilter)
                 spotifySearchError = null
             } catch (e: Exception) {
                 spotifySearchResults = null
