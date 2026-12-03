@@ -99,7 +99,7 @@ class MainActivity : Activity() {
         TextView(this).apply {
             text = value
             textSize = if (highlighted) 25f else 19f
-            setTextColor(foreground)
+            setTextColor(this@MainActivity.foreground)
             gravity = Gravity.CENTER
             setBackgroundColor(if (highlighted) red else Color.rgb(43, 48, 59))
             setPadding(22, 12, 22, 12)
