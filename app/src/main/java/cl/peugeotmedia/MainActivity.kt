@@ -35,7 +35,7 @@ class MainActivity : Activity() {
     private var status: TextView? = null
     private var updateAction: TextView? = null
     private var downloadedId: Long = -1L
-    private val currentVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0"
+    private var currentVersion = "0.0.0"
     private val updateJsonUrl = "https://raw.githubusercontent.com/memobikers1-ship-it/peugeot-media/main/latest.json"
     private val apkUrl = "https://github.com/memobikers1-ship-it/peugeot-media/releases/latest/download/app-release.apk"
     private val downloadReceiver = object : BroadcastReceiver() {
@@ -69,6 +69,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        currentVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0"
         window.statusBarColor = bg
         window.navigationBarColor = bg
 
