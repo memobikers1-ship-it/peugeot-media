@@ -261,6 +261,30 @@ class SpotifyClient(context: Context) {
         return out
     }
 
+
+    fun currentPlayback(): JSONObject? {
+        val token = accessToken() ?: throw IllegalStateException("Tu sesión de Spotify venció.")
+        val (status, body) = request("GET", "https://api.spotify.com/v1/me/player", token)
+        if (status == 204 || body.isBlank()) return null
+        if (status !in 200..299) throw IllegalStateException("Spotify respondió con el código $status")
+        return JSONObject(body)
+    }
+
+    fun seek(positionMs: Int): Int {
+        val token = accessToken() ?: return 401
+        return request("PUT", "https://api.spotify.com/v1/me/player/seek?position_ms=" + positionMs.coerceAtLeast(0), token, "").first
+    }
+
+    fun setShuffle(enabled: Boolean): Int {
+        val token = accessToken() ?: return 401
+        return request("PUT", "https://api.spotify.com/v1/me/player/shuffle?state=" + enabled, token, "").first
+    }
+
+    fun setRepeat(mode: String): Int {
+        val token = accessToken() ?: return 401
+        return request("PUT", "https://api.spotify.com/v1/me/player/repeat?state=" + mode, token, "").first
+    }
+
     fun playItem(uri: String, type: String): Int {
         val token = accessToken() ?: return 401
         val body = if (type == "track") JSONObject().put("uris", org.json.JSONArray().put(uri)).toString()
