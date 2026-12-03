@@ -45,6 +45,9 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import com.spotify.android.appremote.api.ConnectionParams
+import com.spotify.android.appremote.api.Connector
+import com.spotify.android.appremote.api.SpotifyAppRemote
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -71,6 +74,9 @@ class MainActivity : Activity() {
     )
 
     private lateinit var spotify: SpotifyClient
+    private var spotifyAppRemote: SpotifyAppRemote? = null
+    private var pendingRemoteUri: String? = null
+    private var remoteConnecting = false
     private var controller: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
 
@@ -141,6 +147,44 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        connectSpotifyRemote()
+    }
+
+    override fun onStop() {
+        spotifyAppRemote?.let { SpotifyAppRemote.disconnect(it) }
+        spotifyAppRemote = null
+        remoteConnecting = false
+        super.onStop()
+    }
+
+    private fun connectSpotifyRemote() {
+        if (!::spotify.isInitialized || spotify.clientId.isBlank() || spotifyAppRemote != null || remoteConnecting) return
+        remoteConnecting = true
+        val params = ConnectionParams.Builder(spotify.clientId)
+            .setRedirectUri(SpotifyClient.REDIRECT)
+            .showAuthView(true)
+            .build()
+        SpotifyAppRemote.connect(this, params, object : Connector.ConnectionListener {
+            override fun onConnected(appRemote: SpotifyAppRemote) {
+                spotifyAppRemote = appRemote
+                remoteConnecting = false
+                val uri = pendingRemoteUri
+                pendingRemoteUri = null
+                if (uri != null) {
+                    appRemote.playerApi.play(uri)
+                        .setResultCallback { runOnUiThread { spotifyPlaying = true; updateMini(); startSpotifyPolling() } }
+                        .setErrorCallback { error -> runOnUiThread { spotifyPlaying = false; updateMini(); toast("Spotify no pudo iniciar: ${error.message ?: "error de reproducción"}") } }
+                }
+            }
+            override fun onFailure(throwable: Throwable) {
+                remoteConnecting = false
+                runOnUiThread { toast("No se pudo conectar con Spotify: ${throwable.message ?: "comprueba que Spotify esté instalado y abierto"}") }
+            }
+        })
     }
 
     @Suppress("DEPRECATION")
@@ -1060,33 +1104,17 @@ class MainActivity : Activity() {
         spotifyImageUrl = item.imageUrl
         spotifyPlaying = false
         updateMini()
-        Thread {
-            var code = spotify.playItem(item.uri, item.type)
-            if (code == 404) {
-                runOnUiThread {
-                    toast("Activando Spotify para iniciar la reproducción…")
-                    openSpotifyUri(item.uri)
-                }
-                try { Thread.sleep(4500) } catch (_: InterruptedException) { }
-                code = spotify.playItem(item.uri, item.type)
-            }
-            runOnUiThread {
-                if (code in 200..299) {
-                    spotifyPlaying = true
-                } else {
-                    spotifyPlaying = false
-                    toast(
-                        when (code) {
-                            401 -> "Tu sesión venció. Desconecta y vuelve a conectar Spotify."
-                            403 -> "Spotify no permitió reproducir. Comprueba tu cuenta Premium."
-                            404 -> "Spotify no activó un dispositivo. Abre Spotify una vez y vuelve a intentar."
-                            else -> "No se pudo reproducir (código $code)."
-                        }
-                    )
-                }
-                updateMini()
-            }
-        }.start()
+        pendingRemoteUri = item.uri
+        val remote = spotifyAppRemote
+        if (remote != null) {
+            pendingRemoteUri = null
+            remote.playerApi.play(item.uri)
+                .setResultCallback { runOnUiThread { spotifyPlaying = true; updateMini(); startSpotifyPolling() } }
+                .setErrorCallback { error -> runOnUiThread { spotifyPlaying = false; updateMini(); toast("Spotify no pudo iniciar: ${error.message ?: "error de reproducción"}") } }
+        } else {
+            connectSpotifyRemote()
+            toast("Conectando con Spotify para iniciar la reproducción…")
+        }
     }
 
     private fun loadPlaylists() {
@@ -1142,33 +1170,19 @@ class MainActivity : Activity() {
         spotifyTitle = p.name
         spotifyArtist = p.owner
         spotifyImageUrl = p.imageUrl
-        spotifyPlaying = true
+        spotifyPlaying = false
         updateMini()
-        Thread {
-            var code = spotify.play(p.uri)
-            if (code == 404) {
-                runOnUiThread {
-                    toast("Abriendo Spotify para activar el reproductor…")
-                    openSpotifyUri(p.uri)
-                }
-                try { Thread.sleep(3500) } catch (_: InterruptedException) { }
-                code = spotify.play(p.uri)
-            }
-            runOnUiThread {
-                if (code !in 200..299) {
-                    spotifyPlaying = false
-                    updateMini()
-                    toast(
-                        when (code) {
-                            403 -> "Spotify no permitió reproducir. Se necesita una cuenta Premium."
-                            404 -> "Abre la app de Spotify, reproduce algo una vez y vuelve a intentar."
-                            401 -> "Tu sesión de Spotify venció. Vuelve a conectar desde Ajustes."
-                            else -> "No se pudo reproducir en Spotify (código $code)."
-                        }
-                    )
-                }
-            }
-        }.start()
+        pendingRemoteUri = p.uri
+        val remote = spotifyAppRemote
+        if (remote != null) {
+            pendingRemoteUri = null
+            remote.playerApi.play(p.uri)
+                .setResultCallback { runOnUiThread { spotifyPlaying = true; updateMini(); startSpotifyPolling() } }
+                .setErrorCallback { error -> runOnUiThread { spotifyPlaying = false; updateMini(); toast("Spotify no pudo iniciar: ${error.message ?: "error de reproducción"}") } }
+        } else {
+            connectSpotifyRemote()
+            toast("Conectando con Spotify para reproducir la playlist…")
+        }
     }
 
     private fun handleIntent(i: Intent?) {
