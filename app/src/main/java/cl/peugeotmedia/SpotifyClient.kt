@@ -164,6 +164,48 @@ class SpotifyClient(context: Context) {
         return out
     }
 
+    @Throws(Exception::class)
+    fun recentlyPlayedMedia(): List<SpotifySearchItem> {
+        val token = accessToken() ?: throw IllegalStateException("Tu sesión de Spotify venció. Vuelve a conectar.")
+        val (status, body) = request("GET", "https://api.spotify.com/v1/me/player/recently-played?limit=50", token)
+        if (status !in 200..299) throw IllegalStateException("No se pudo cargar tu actividad reciente (código $status)")
+        val arr = JSONObject(body).optJSONArray("items") ?: return emptyList()
+        val out = ArrayList<SpotifySearchItem>()
+        val seenAlbums = HashSet<String>()
+        val seenPlaylists = HashSet<String>()
+        for (i in 0 until arr.length()) {
+            val entry = arr.optJSONObject(i) ?: continue
+            val track = entry.optJSONObject("track") ?: continue
+            val album = track.optJSONObject("album") ?: JSONObject()
+            val albumId = album.optString("id")
+            if (albumId.isNotEmpty() && seenAlbums.add(albumId)) {
+                val artists = album.optJSONArray("artists")
+                val artistNames = if (artists == null) "" else
+                    (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.optString("name") }.joinToString(", ")
+                out.add(SpotifySearchItem(albumId, album.optString("name", "Álbum"), artistNames, album.optString("uri"), "album", pickImage(album)))
+            }
+            val context = entry.optJSONObject("context")
+            val contextUri = context?.optString("uri").orEmpty()
+            if (context?.optString("type") == "playlist" && contextUri.startsWith("spotify:playlist:")) {
+                val playlistId = contextUri.substringAfterLast(":")
+                if (seenPlaylists.add(playlistId)) {
+                    try {
+                        val (playlistStatus, playlistBody) = request("GET", "https://api.spotify.com/v1/playlists/$playlistId", token)
+                        if (playlistStatus in 200..299) {
+                            val playlist = JSONObject(playlistBody)
+                            out.add(SpotifySearchItem(
+                                playlistId, playlist.optString("name", "Playlist"),
+                                "Playlist · " + playlist.optJSONObject("owner")?.optString("display_name").orEmpty(),
+                                contextUri, "playlist", pickImage(playlist)
+                            ))
+                        }
+                    } catch (_: Exception) { }
+                }
+            }
+        }
+        return out
+    }
+
     fun playItem(uri: String, type: String): Int {
         val token = accessToken() ?: return 401
         val body = if (type == "track") JSONObject().put("uris", org.json.JSONArray().put(uri)).toString()
