@@ -24,6 +24,8 @@ import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Environment
 import android.provider.Settings
 import android.text.Editable
@@ -40,6 +42,7 @@ import android.widget.ImageView
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.media3.common.Player
@@ -85,6 +88,14 @@ class MainActivity : Activity() {
     private var currentRadioName = ""
     private var spotifyTitle = ""
     private var spotifyPlaying = false
+    private var spotifyArtist = ""
+    private var spotifyImageUrl: String? = null
+    private var spotifyProgress = 0
+    private var spotifyDuration = 0
+    private var spotifyShuffle = false
+    private var spotifyRepeat = "off"
+    private val playerHandler = Handler(Looper.getMainLooper())
+    private var playerPolling = false
     private var query = ""
     private var stationList: LinearLayout? = null
 
@@ -207,6 +218,7 @@ class MainActivity : Activity() {
         miniText.addView(miniTitle)
         miniText.addView(miniSub)
         miniBar.addView(miniText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        miniBar.setOnClickListener { if (source == "spotify") openSpotifyPlayer() }
         miniButton = PlayPauseView(this)
         miniButton.setOnClickListener { togglePlay() }
         miniBar.addView(miniButton, LinearLayout.LayoutParams(dp(44), dp(44)))
@@ -232,6 +244,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        playerHandler.removeCallbacksAndMessages(null)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null
         try { unregisterReceiver(downloadReceiver) } catch (_: Exception) { }
@@ -327,7 +340,7 @@ class MainActivity : Activity() {
             miniButton.playing = playing || buffering
         } else if (source == "spotify") {
             miniTitle.text = spotifyTitle
-            miniSub.text = "Spotify"
+            miniSub.text = if (spotifyArtist.isNotBlank()) spotifyArtist else "Spotify"
             miniBadge.text = "♪"
             miniBadge.setTextColor(cGreen)
             miniBadge.background = rounded(Color.parseColor("#14301F"), 12)
@@ -853,6 +866,162 @@ class MainActivity : Activity() {
         spotifyDetailError?.let { col.addView(label(it, 13f, cMuted)) }
         return scroll(col)
     }
+
+    private fun openSpotifyPlayer() {
+        body.removeAllViews()
+        val view = spotifyPlayerView()
+        view.tag = "spotify-player"
+        body.addView(view)
+        refreshSpotifyPlayback()
+        startSpotifyPolling()
+    }
+
+    private fun spotifyPlayerView(): View {
+        val col = column()
+        col.addView(ghostButton("‹  Volver") {
+            playerHandler.removeCallbacksAndMessages(null)
+            playerPolling = false
+            renderTab()
+        }, lp(b = 10))
+        val cover = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(cSurface2)
+        }
+        col.addView(cover, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(290)))
+        spotifyImageUrl?.let { loadImage(it, cover) }
+        col.addView(label(spotifyTitle.ifBlank { "Reproduciendo" }, 23f, cText, true).apply {
+            setPadding(0, dp(18), 0, dp(4))
+            maxLines = 2
+        })
+        col.addView(label(spotifyArtist.ifBlank { "Spotify" }, 15f, cMuted).apply {
+            setPadding(0, 0, 0, dp(16))
+        })
+        val progress = SeekBar(this).apply {
+            max = maxOf(spotifyDuration, 1)
+            this.progress = spotifyProgress.coerceIn(0, max)
+            progressTintList = ColorStateList.valueOf(cGreen)
+            thumbTintList = ColorStateList.valueOf(cGreen)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {}
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                    playerHandler.removeCallbacksAndMessages(null)
+                }
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    val value = seekBar?.progress ?: return
+                    Thread { spotify.seek(value) }.start()
+                    startSpotifyPolling()
+                }
+            })
+        }
+        col.addView(progress)
+        val times = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        times.addView(label(formatTime(spotifyProgress), 12f, cMuted), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        times.addView(label(formatTime(spotifyDuration), 12f, cMuted))
+        col.addView(times)
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(22), 0, dp(18))
+        }
+        controls.addView(ghostButton("⏮") { skipSpotify(false) }, LinearLayout.LayoutParams(0, dp(58), 1f))
+        controls.addView(button(if (spotifyPlaying) "Ⅱ" else "▶") { togglePlay() }.apply {
+            textSize = 24f
+        }, LinearLayout.LayoutParams(0, dp(58), 1.3f).apply {
+            setMargins(dp(8), 0, dp(8), 0)
+        })
+        controls.addView(ghostButton("⏭") { skipSpotify(true) }, LinearLayout.LayoutParams(0, dp(58), 1f))
+        col.addView(controls)
+        val modes = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        modes.addView(ghostButton(if (spotifyShuffle) "Aleatorio ✓" else "Aleatorio") {
+            Thread {
+                val code = spotify.setShuffle(!spotifyShuffle)
+                runOnUiThread {
+                    if (code in 200..299) {
+                        spotifyShuffle = !spotifyShuffle
+                        openSpotifyPlayer()
+                    } else toast("No se pudo cambiar aleatorio.")
+                }
+            }.start()
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        modes.addView(ghostButton("Repetir: " + when (spotifyRepeat) {
+            "track" -> "canción"
+            "context" -> "todo"
+            else -> "no"
+        }) {
+            val next = when (spotifyRepeat) {
+                "off" -> "context"
+                "context" -> "track"
+                else -> "off"
+            }
+            Thread {
+                val code = spotify.setRepeat(next)
+                runOnUiThread {
+                    if (code in 200..299) {
+                        spotifyRepeat = next
+                        openSpotifyPlayer()
+                    } else toast("No se pudo cambiar repetición.")
+                }
+            }.start()
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        col.addView(modes)
+        col.addView(label("El audio lo entrega Spotify; puedes controlarlo desde esta pantalla.", 12f, cMuted).apply {
+            setPadding(0, dp(18), 0, 0)
+        })
+        return scroll(col)
+    }
+
+    private fun refreshSpotifyPlayback() {
+        Thread {
+            try {
+                val state = spotify.currentPlayback()
+                runOnUiThread {
+                    if (state != null) {
+                        val item = state.optJSONObject("item")
+                        spotifyTitle = item?.optString("name").orEmpty().ifBlank { spotifyTitle }
+                        spotifyArtist = item?.optJSONArray("artists")?.let { artists ->
+                            (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.optString("name") }.joinToString(", ")
+                        }.orEmpty()
+                        spotifyImageUrl = item?.optJSONObject("album")?.optJSONArray("images")?.optJSONObject(0)?.optString("url")
+                        spotifyProgress = state.optInt("progress_ms", 0)
+                        spotifyDuration = item?.optInt("duration_ms", 0) ?: 0
+                        spotifyPlaying = state.optBoolean("is_playing", false)
+                        spotifyShuffle = state.optBoolean("shuffle_state", false)
+                        spotifyRepeat = state.optString("repeat_state", "off")
+                        updateMini()
+                        val current = if (body.childCount > 0) body.getChildAt(0) else null
+                        if (current?.tag == "spotify-player") {
+                            body.removeAllViews()
+                            val view = spotifyPlayerView()
+                            view.tag = "spotify-player"
+                            body.addView(view)
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }.start()
+    }
+
+    private fun startSpotifyPolling() {
+        playerHandler.removeCallbacksAndMessages(null)
+        playerPolling = true
+        val tick = object : Runnable {
+            override fun run() {
+                if (!playerPolling || source != "spotify") return
+                refreshSpotifyPlayback()
+                playerHandler.postDelayed(this, 4000)
+            }
+        }
+        playerHandler.post(tick)
+    }
+
+    private fun formatTime(ms: Int): String {
+        val seconds = ms.coerceAtLeast(0) / 1000
+        return "%d:%02d".format(seconds / 60, seconds % 60)
+    }
+
     private fun skipSpotify(next: Boolean) {
         Thread {
             val code = if (next) spotify.next() else spotify.previous()
@@ -866,6 +1035,8 @@ class MainActivity : Activity() {
         controller?.pause()
         source = "spotify"
         spotifyTitle = item.name
+        spotifyArtist = item.subtitle
+        spotifyImageUrl = item.imageUrl
         spotifyPlaying = true
         updateMini()
         Thread {
@@ -938,6 +1109,8 @@ class MainActivity : Activity() {
         controller?.pause()
         source = "spotify"
         spotifyTitle = p.name
+        spotifyArtist = p.owner
+        spotifyImageUrl = p.imageUrl
         spotifyPlaying = true
         updateMini()
         Thread {
