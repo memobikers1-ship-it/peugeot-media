@@ -1061,7 +1061,15 @@ class MainActivity : Activity() {
         spotifyPlaying = false
         updateMini()
         Thread {
-            val code = spotify.playItem(item.uri, item.type)
+            var code = spotify.playItem(item.uri, item.type)
+            if (code == 404) {
+                runOnUiThread {
+                    toast("Activando Spotify para iniciar la reproducción…")
+                    openSpotifyUri(item.uri)
+                }
+                try { Thread.sleep(4500) } catch (_: InterruptedException) { }
+                code = spotify.playItem(item.uri, item.type)
+            }
             runOnUiThread {
                 if (code in 200..299) {
                     spotifyPlaying = true
@@ -1071,7 +1079,7 @@ class MainActivity : Activity() {
                         when (code) {
                             401 -> "Tu sesión venció. Desconecta y vuelve a conectar Spotify."
                             403 -> "Spotify no permitió reproducir. Comprueba tu cuenta Premium."
-                            404 -> "No hay un dispositivo Spotify activo. Abre Spotify en este teléfono y selecciona Este teléfono."
+                            404 -> "Spotify no activó un dispositivo. Abre Spotify una vez y vuelve a intentar."
                             else -> "No se pudo reproducir (código $code)."
                         }
                     )
