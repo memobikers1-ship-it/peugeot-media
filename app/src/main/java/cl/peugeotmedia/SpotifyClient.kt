@@ -1,0 +1,217 @@
+package cl.peugeotmedia
+
+import android.content.Context
+import android.net.Uri
+import android.util.Base64
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+data class Playlist(val id: String, val name: String, val owner: String, val imageUrl: String?) {
+    val uri: String get() = "spotify:playlist:$id"
+}
+
+class SpotifyClient(context: Context) {
+    private val prefs = context.getSharedPreferences("spotify", Context.MODE_PRIVATE)
+
+    var clientId: String
+        get() = prefs.getString("client_id", "") ?: ""
+        set(value) {
+            prefs.edit().putString("client_id", value.trim()).apply()
+        }
+
+    val isConnected: Boolean get() = !prefs.getString("refresh_token", null).isNullOrEmpty()
+
+    fun buildAuthUri(): Uri {
+        val random = SecureRandom()
+        val verifierBytes = ByteArray(48)
+        random.nextBytes(verifierBytes)
+        val verifier = Base64.encodeToString(verifierBytes, B64)
+        val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
+        val challenge = Base64.encodeToString(digest, B64)
+        val stateBytes = ByteArray(12)
+        random.nextBytes(stateBytes)
+        val state = Base64.encodeToString(stateBytes, B64)
+        prefs.edit().putString("verifier", verifier).putString("state", state).apply()
+        return Uri.parse("https://accounts.spotify.com/authorize").buildUpon()
+            .appendQueryParameter("client_id", clientId)
+            .appendQueryParameter("response_type", "code")
+            .appendQueryParameter("redirect_uri", REDIRECT)
+            .appendQueryParameter("code_challenge_method", "S256")
+            .appendQueryParameter("code_challenge", challenge)
+            .appendQueryParameter("state", state)
+            .appendQueryParameter("scope", SCOPES)
+            .build()
+    }
+
+    /** Blocking. Returns an error message, or null when the login worked. */
+    fun handleRedirect(uri: Uri): String? {
+        val error = uri.getQueryParameter("error")
+        if (error != null) return "Spotify respondió: $error"
+        val code = uri.getQueryParameter("code") ?: return "Spotify no devolvió el código de acceso"
+        if (uri.getQueryParameter("state") != prefs.getString("state", null)) {
+            return "La respuesta de Spotify no coincide con tu solicitud"
+        }
+        val verifier = prefs.getString("verifier", null) ?: return "Falta el verificador de seguridad"
+        val (status, body) = request(
+            "POST", TOKEN_URL, null,
+            form(
+                "grant_type" to "authorization_code",
+                "code" to code,
+                "redirect_uri" to REDIRECT,
+                "client_id" to clientId,
+                "code_verifier" to verifier
+            ),
+            "application/x-www-form-urlencoded"
+        )
+        if (status !in 200..299) return "Spotify rechazó el inicio de sesión (código $status)"
+        saveTokens(JSONObject(body))
+        return null
+    }
+
+    fun disconnect() {
+        prefs.edit()
+            .remove("access_token")
+            .remove("refresh_token")
+            .remove("expires_at")
+            .apply()
+    }
+
+    @Throws(Exception::class)
+    fun playlists(): List<Playlist> {
+        val out = ArrayList<Playlist>()
+        var url: String? = "https://api.spotify.com/v1/me/playlists?limit=50"
+        var pages = 0
+        while (url != null && pages < 4) {
+            val token = accessToken() ?: throw IllegalStateException("Tu sesión de Spotify venció. Vuelve a conectar.")
+            val (status, body) = request("GET", url, token)
+            if (status == 401) throw IllegalStateException("Tu sesión de Spotify venció. Vuelve a conectar.")
+            if (status !in 200..299) throw IllegalStateException("Spotify respondió con el código $status")
+            val json = JSONObject(body)
+            val items = json.optJSONArray("items")
+            if (items != null) {
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    val id = item.optString("id")
+                    if (id.isEmpty()) continue
+                    out.add(
+                        Playlist(
+                            id = id,
+                            name = item.optString("name", "Sin nombre"),
+                            owner = item.optJSONObject("owner")?.optString("display_name").orEmpty(),
+                            imageUrl = pickImage(item)
+                        )
+                    )
+                }
+            }
+            url = if (json.isNull("next")) null else json.optString("next").ifEmpty { null }
+            pages++
+        }
+        return out
+    }
+
+    /** Returns the HTTP status code. 2xx means it worked. */
+    fun play(contextUri: String): Int {
+        val token = accessToken() ?: return 401
+        val body = JSONObject().put("context_uri", contextUri).toString()
+        return request("PUT", "https://api.spotify.com/v1/me/player/play", token, body).first
+    }
+
+    fun resume(): Int {
+        val token = accessToken() ?: return 401
+        return request("PUT", "https://api.spotify.com/v1/me/player/play", token, "").first
+    }
+
+    fun pause(): Int {
+        val token = accessToken() ?: return 401
+        return request("PUT", "https://api.spotify.com/v1/me/player/pause", token, "").first
+    }
+
+    private fun pickImage(item: JSONObject): String? {
+        val images = item.optJSONArray("images") ?: return null
+        var best: String? = null
+        var bestWidth = Int.MAX_VALUE
+        var fallback: String? = null
+        for (i in 0 until images.length()) {
+            val image = images.optJSONObject(i) ?: continue
+            val url = image.optString("url")
+            if (url.isEmpty()) continue
+            if (fallback == null) fallback = url
+            val width = image.optInt("width", 0)
+            if (width in 150 until bestWidth) {
+                best = url
+                bestWidth = width
+            }
+        }
+        return best ?: fallback
+    }
+
+    private fun accessToken(): String? {
+        val now = System.currentTimeMillis()
+        val token = prefs.getString("access_token", null)
+        if (token != null && now < prefs.getLong("expires_at", 0L) - 60_000L) return token
+        val refresh = prefs.getString("refresh_token", null) ?: return null
+        val (status, body) = request(
+            "POST", TOKEN_URL, null,
+            form("grant_type" to "refresh_token", "refresh_token" to refresh, "client_id" to clientId),
+            "application/x-www-form-urlencoded"
+        )
+        if (status == 400 || status == 401) {
+            disconnect()
+            return null
+        }
+        if (status !in 200..299) return null
+        saveTokens(JSONObject(body))
+        return prefs.getString("access_token", null)
+    }
+
+    private fun saveTokens(json: JSONObject) {
+        val editor = prefs.edit()
+            .putString("access_token", json.optString("access_token"))
+            .putLong("expires_at", System.currentTimeMillis() + json.optLong("expires_in", 3600L) * 1000L)
+        val refresh = json.optString("refresh_token")
+        if (refresh.isNotEmpty()) editor.putString("refresh_token", refresh)
+        editor.apply()
+    }
+
+    private fun form(vararg pairs: Pair<String, String>): String =
+        pairs.joinToString("&") { URLEncoder.encode(it.first, "UTF-8") + "=" + URLEncoder.encode(it.second, "UTF-8") }
+
+    private fun request(
+        method: String,
+        url: String,
+        token: String?,
+        body: String? = null,
+        contentType: String = "application/json"
+    ): Pair<Int, String> {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = method
+            connection.connectTimeout = 10000
+            connection.readTimeout = 15000
+            if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", contentType)
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            return code to text
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    companion object {
+        const val REDIRECT = "cl.peugeotmedia://callback"
+        private const val TOKEN_URL = "https://accounts.spotify.com/api/token"
+        private const val B64 = Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+        private const val SCOPES =
+            "playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state"
+    }
+}
