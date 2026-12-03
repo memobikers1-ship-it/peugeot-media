@@ -93,6 +93,9 @@ class MainActivity : Activity() {
     private var spotifySearchResults: List<SpotifySearchItem>? = null
     private var spotifySearchError: String? = null
     private var recentTracks: List<SpotifySearchItem>? = null
+    private var recentMedia: List<SpotifySearchItem>? = null
+    private var recentMediaError: String? = null
+    private var recentMediaLoading = false
     private var recentError: String? = null
     private var spotifySearchQuery = ""
     private var spotifySearchLoading = false
@@ -484,6 +487,30 @@ class MainActivity : Activity() {
         })
         col.addView(head, lp(b = 12))
 
+        if (recentMedia == null && !recentMediaLoading && recentMediaError == null) loadRecentlyPlayedMedia()
+        col.addView(label("TU MÚSICA RECIENTE", 19f, cText, true).apply {
+            setPadding(0, dp(2), 0, dp(10))
+        })
+        when {
+            recentMediaLoading -> col.addView(label("Cargando tus discos y playlists…", 13f, cMuted).apply { setPadding(0, 0, 0, dp(12)) })
+            recentMediaError != null -> col.addView(label("No se pudieron cargar tus discos recientes. ${recentMediaError}", 12f, cMuted).apply { setPadding(0, 0, 0, dp(12)) })
+            recentMedia.isNullOrEmpty() -> col.addView(label("Cuando escuches álbumes o playlists en Spotify, aparecerán aquí.", 13f, cMuted).apply { setPadding(0, 0, 0, dp(12)) })
+            else -> {
+                val recentGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                recentMedia!!.take(8).chunked(2).forEach { pair ->
+                    val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    pair.forEachIndexed { index, item ->
+                        line.addView(recentMediaTile(item), LinearLayout.LayoutParams(0, dp(76), 1f).apply {
+                            if (index == 0) rightMargin = dp(6) else leftMargin = dp(6)
+                        })
+                    }
+                    if (pair.size == 1) line.addView(View(this), LinearLayout.LayoutParams(0, dp(76), 1f).apply { leftMargin = dp(6) })
+                    recentGrid.addView(line, lp(b = 8))
+                }
+                col.addView(recentGrid, lp(b = 14))
+            }
+        }
+
         if (source == "spotify") {
             val controls = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -612,6 +639,45 @@ class MainActivity : Activity() {
             spotifySearchLoading = false
             runOnUiThread { if (tab == 1) renderTab() }
         }.start()
+    }
+
+    private fun loadRecentlyPlayedMedia() {
+        recentMediaLoading = true
+        Thread {
+            try {
+                recentMedia = spotify.recentlyPlayedMedia()
+                recentMediaError = null
+            } catch (e: Exception) {
+                recentMedia = emptyList()
+                recentMediaError = e.message ?: "Error al consultar Spotify"
+            }
+            recentMediaLoading = false
+            runOnUiThread { if (tab == 1) renderTab() }
+        }.start()
+    }
+
+    private fun recentMediaTile(item: SpotifySearchItem): View {
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(7), dp(7), dp(8), dp(7))
+            background = ripple(rounded(Color.parseColor("#25282D"), 8))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { playSpotifyItem(item) }
+        }
+        val cover = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(cSurface2)
+        }
+        tile.addView(cover, LinearLayout.LayoutParams(dp(60), dp(60)))
+        item.imageUrl?.let { loadImage(it, cover) }
+        tile.addView(label(item.name, 12f, cText, true).apply {
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(8), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        return tile
     }
 
     private fun loadRecentlyPlayed() {
