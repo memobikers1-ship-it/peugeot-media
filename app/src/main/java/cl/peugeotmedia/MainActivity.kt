@@ -722,7 +722,67 @@ class MainActivity : Activity() {
             background = rounded(cSurface, 16, cLine)
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
-        col.addView(search, lp(b = 16))
+
+        col.addView(search, lp(b = 8))
+        val results = column()
+        val status = label("Busca canciones y artistas en YouTube.", 12f, cMuted)
+        col.addView(button("Buscar en YouTube") {
+            val query = search.text.toString().trim()
+            if (query.isBlank()) {
+                toast("Escribe una canción o artista.")
+            } else {
+                status.text = "Buscando en YouTube…"
+                results.removeAllViews()
+                Thread {
+                    try {
+                        val found = YoutubeSearchSource().search(query)
+                        runOnUiThread {
+                            results.removeAllViews()
+                            status.text = if (found.isEmpty()) "No se encontraron resultados." else "${found.size} resultados de YouTube"
+                            found.forEach { item ->
+                                val row = LinearLayout(this).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                    background = ripple(rounded(cSurface, 14, cLine))
+                                    setPadding(dp(10), dp(9), dp(10), dp(9))
+                                    isClickable = true
+                                    isFocusable = true
+                                    setOnClickListener { openUri(item.url) }
+                                }
+                                val cover = ImageView(this).apply {
+                                    scaleType = ImageView.ScaleType.CENTER_CROP
+                                    background = rounded(cSurface2, 10)
+                                }
+                                row.addView(cover, LinearLayout.LayoutParams(dp(58), dp(58)))
+                                item.thumbnailUrl?.let { loadImage(it, cover) }
+                                val textCol = column()
+                                textCol.addView(label(item.title, 13f, cText, true))
+                                textCol.addView(label(item.uploader, 11f, cMuted).apply { setPadding(0, dp(3), 0, 0) })
+                                val duration = if (item.durationSeconds > 0) {
+                                    val mins = item.durationSeconds / 60
+                                    val secs = item.durationSeconds % 60
+                                    "%d:%02d".format(mins, secs)
+                                } else "YouTube"
+                                textCol.addView(label(duration, 10f, cAccent).apply { setPadding(0, dp(3), 0, 0) })
+                                row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                    leftMargin = dp(12)
+                                })
+                                results.addView(row, lp(b = 8))
+                            }
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            results.removeAllViews()
+                            status.text = "No se pudo buscar. Intenta nuevamente."
+                            toast(e.message?.take(120) ?: "Error de búsqueda en YouTube.")
+                        }
+                    }
+                }.start()
+            }
+        })
+        col.addView(status, lp(b = 10))
+        col.addView(results, lp(b = 16))
+
 
         val hero = card().apply {
             background = GradientDrawable(
@@ -745,15 +805,11 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, dp(8))
         })
         val info = card()
-        info.addView(label("Catálogo de música", 17f, cText, true))
+        info.addView(label("Búsqueda de YouTube", 17f, cText, true))
         info.addView(label(
-            "La interfaz de RoadMusic ya está preparada. La búsqueda y reproducción se conectarán cuando terminemos de integrar y verificar una fuente de audio compatible.",
+            "Los resultados son informativos. Al seleccionar una canción se abrirá su página en YouTube.",
             13f, cMuted
-        ).apply { setPadding(0, dp(6), 0, dp(12)) })
-        info.addView(label(
-            "No se ha activado todavía la extracción de audio de YouTube ni se simularán canciones o resultados.",
-            12f, cMuted
-        ))
+        ).apply { setPadding(0, dp(6), 0, 0) })
         col.addView(info, lp(b = 16))
 
         col.addView(label("TU BIBLIOTECA", 12f, cAccent, true).apply {
