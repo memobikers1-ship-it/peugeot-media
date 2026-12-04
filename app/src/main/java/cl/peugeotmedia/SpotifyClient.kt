@@ -253,60 +253,42 @@ class SpotifyClient(context: Context) {
         return out
     }
 
+    /**
+     * Returns up to eight distinct albums from the listening history.
+     * Android Auto's host chooses the actual number of grid columns; this keeps
+     * the recent-albums folder focused on the eight cover cards requested.
+     */
     @Throws(Exception::class)
     fun recentlyPlayedMedia(): List<SpotifySearchItem> {
         val token = accessToken() ?: throw IllegalStateException("Tu sesión de Spotify venció. Vuelve a conectar.")
         val (status, body) = request("GET", "https://api.spotify.com/v1/me/player/recently-played?limit=50", token)
         if (status !in 200..299) throw IllegalStateException("No se pudo cargar tu actividad reciente (código $status)")
         val arr = JSONObject(body).optJSONArray("items") ?: return emptyList()
-        val out = ArrayList<SpotifySearchItem>()
-        val seenAlbums = HashSet<String>()
-        val seenPlaylists = LinkedHashSet<String>()
         val albums = ArrayList<SpotifySearchItem>()
+        val seenAlbums = HashSet<String>()
         for (i in 0 until arr.length()) {
             val entry = arr.optJSONObject(i) ?: continue
             val track = entry.optJSONObject("track") ?: continue
-            val album = track.optJSONObject("album") ?: JSONObject()
+            val album = track.optJSONObject("album") ?: continue
             val albumId = album.optString("id")
-            if (albumId.isNotEmpty() && seenAlbums.add(albumId)) {
-                val artists = album.optJSONArray("artists")
-                val artistNames = if (artists == null) "" else
-                    (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.optString("name") }.joinToString(", ")
-                albums.add(SpotifySearchItem(albumId, album.optString("name", "Álbum"), artistNames, album.optString("uri"), "album", pickImage(album)))
-            }
-            val context = entry.optJSONObject("context")
-            val contextUri = context?.optString("uri").orEmpty()
-            if (context?.optString("type") == "playlist" && contextUri.startsWith("spotify:playlist:") && seenPlaylists.size < 8) {
-                seenPlaylists.add(contextUri.substringAfterLast(":"))
-            }
+            if (albumId.isBlank() || !seenAlbums.add(albumId)) continue
+            val artists = album.optJSONArray("artists")
+            val artistNames = if (artists == null) "" else
+                (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.optString("name") }.joinToString(", ")
+            albums.add(
+                SpotifySearchItem(
+                    albumId,
+                    album.optString("name", "Álbum"),
+                    artistNames,
+                    album.optString("uri"),
+                    "album",
+                    pickImage(album)
+                )
+            )
+            if (albums.size == 8) break
         }
-        out.addAll(albums)
-        if (seenPlaylists.isNotEmpty()) {
-            val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
-            try {
-                val jobs = seenPlaylists.map { playlistId ->
-                    pool.submit(java.util.concurrent.Callable<SpotifySearchItem?> {
-                        try {
-                            val (playlistStatus, playlistBody) = request("GET", "https://api.spotify.com/v1/playlists/$playlistId", token)
-                            if (playlistStatus in 200..299) {
-                                val playlist = JSONObject(playlistBody)
-                                SpotifySearchItem(
-                                    playlistId, playlist.optString("name", "Playlist"),
-                                    "Playlist · " + playlist.optJSONObject("owner")?.optString("display_name").orEmpty(),
-                                    "spotify:playlist:$playlistId", "playlist", pickImage(playlist)
-                                )
-                            } else null
-                        } catch (_: Exception) { null }
-                    })
-                }
-                jobs.forEach { job -> job.get()?.let { out.add(it) } }
-            } finally {
-                pool.shutdown()
-            }
-        }
-        return out
+        return albums
     }
-
 
     fun currentPlayback(): JSONObject? {
         val token = accessToken() ?: throw IllegalStateException("Tu sesión de Spotify venció.")
