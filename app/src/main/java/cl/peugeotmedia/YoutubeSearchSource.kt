@@ -7,6 +7,8 @@ import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
+import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
 import java.io.ByteArrayOutputStream
@@ -14,7 +16,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Metadata-only YouTube search. Does not resolve or download media streams. */
+/** Searches YouTube and resolves a progressive audio-only stream for the in-app player. */
 data class YoutubeSearchResult(
     val url: String,
     val title: String,
@@ -45,6 +47,28 @@ class YoutubeSearchSource {
             }
             .distinctBy { it.url }
             .take(limit.coerceIn(1, 30))
+    }
+
+    /**
+     * Resolves a short-lived progressive audio URL. The URL is returned only for immediate
+     * playback and must not be persisted in the local library.
+     */
+    fun resolveAudioUrl(videoUrl: String): String {
+        require(videoUrl.startsWith("https://", ignoreCase = true)) {
+            "El resultado no tiene una dirección HTTPS válida."
+        }
+        initialize()
+        val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+        val audio = info.audioStreams
+            .asSequence()
+            .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+            .filter {
+                val uri = runCatching { java.net.URI(it.content) }.getOrNull()
+                uri?.scheme.equals("https", ignoreCase = true) && !uri?.host.isNullOrBlank()
+            }
+            .maxByOrNull { it.averageBitrate }
+            ?: throw IllegalStateException("YouTube no entregó una pista de audio compatible.")
+        return audio.content
     }
 
     private fun initialize() {
