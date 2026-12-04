@@ -77,6 +77,7 @@ class MainActivity : Activity() {
     private var spotifyAppRemote: SpotifyAppRemote? = null
     private var pendingRemoteUri: String? = null
     private var remoteConnecting = false
+    @Volatile private var remotePlayedAt = 0L
     private var controller: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
 
@@ -206,6 +207,14 @@ class MainActivity : Activity() {
         super.onStop()
     }
 
+    private fun playOnRemote(appRemote: SpotifyAppRemote, uri: String) {
+        appRemote.playerApi.play(uri)
+            .setResultCallback { remotePlayedAt = android.os.SystemClock.elapsedRealtime(); runOnUiThread { spotifyPlaying = true; updateMini(); startSpotifyPolling() } }
+            .setErrorCallback { runOnUiThread { spotifyPlaying = false; updateMini() } }
+    }
+
+    private fun remotePlayedRecently() = remotePlayedAt != 0L && android.os.SystemClock.elapsedRealtime() - remotePlayedAt < 20000
+
     private fun connectSpotifyRemote() {
         if (!::spotify.isInitialized || spotify.clientId.isBlank() || spotifyAppRemote != null || remoteConnecting) return
         remoteConnecting = true
@@ -219,11 +228,7 @@ class MainActivity : Activity() {
                 remoteConnecting = false
                 val uri = pendingRemoteUri
                 pendingRemoteUri = null
-                if (uri != null) {
-                    appRemote.playerApi.play(uri)
-                        .setResultCallback { runOnUiThread { spotifyPlaying = true; updateMini(); startSpotifyPolling() } }
-                        .setErrorCallback { error -> runOnUiThread { spotifyPlaying = false; updateMini(); toast("Spotify no pudo iniciar: ${error.message ?: "error de reproducción"}") } }
-                }
+                if (uri != null) playOnRemote(appRemote, uri)
             }
             override fun onFailure(throwable: Throwable) {
                 remoteConnecting = false
@@ -450,15 +455,17 @@ class MainActivity : Activity() {
                         // Spotify is asleep: wake it quietly and resume instead of just complaining.
                         var device = spotify.devices().firstOrNull()
                         if (device == null) {
-                            runOnUiThread { wakeSpotifyQuietly() }
+                            runOnUiThread { wakeSpotifyQuietly(spotifyTrackUri.ifBlank { null }) }
                             for (i in 0 until 5) {
+                                if (remotePlayedRecently()) break
                                 try { Thread.sleep(1500) } catch (_: InterruptedException) { }
                                 device = spotify.devices().firstOrNull()
                                 if (device != null) break
                             }
                         }
                         var code = 404
-                        if (device != null) {
+                        if (remotePlayedRecently()) code = 200
+                        else if (device != null) {
                             spotify.transfer(device)
                             try { Thread.sleep(700) } catch (_: InterruptedException) { }
                             code = spotify.resume()
@@ -2038,16 +2045,18 @@ class MainActivity : Activity() {
             var code = spotify.playItem(uri, type)
             if (code == 404) {
                 var device = spotify.devices().firstOrNull()
+                var viaRemote = false
                 if (device == null) {
                     // First try to wake Spotify quietly (no screen switch).
-                    runOnUiThread { wakeSpotifyQuietly() }
-                    for (i in 0 until 4) {
+                    runOnUiThread { wakeSpotifyQuietly(uri) }
+                    for (i in 0 until 6) {
                         try { Thread.sleep(1500) } catch (_: InterruptedException) { }
+                        if (remotePlayedRecently()) { viaRemote = true; break }
                         device = spotify.devices().firstOrNull()
                         if (device != null) break
                     }
                 }
-                if (device == null) {
+                if (device == null && !viaRemote) {
                     runOnUiThread {
                         toast("Abriendo Spotify para activar el reproductor…")
                         openSpotifyUri(uri)
@@ -2059,7 +2068,8 @@ class MainActivity : Activity() {
                     }
                     if (device != null) runOnUiThread { bringToFront() }
                 }
-                if (device != null) {
+                if (viaRemote) code = 200
+                else if (device != null) {
                     spotify.transfer(device)
                     try { Thread.sleep(700) } catch (_: InterruptedException) { }
                     code = spotify.playItem(uri, type, device)
@@ -2091,7 +2101,13 @@ class MainActivity : Activity() {
     }
 
     /** Starts Spotify's background media service (the one Android Auto uses) so the app wakes up without taking the screen. Best effort. */
-    private fun wakeSpotifyQuietly() {
+    private fun wakeSpotifyQuietly(uri: String? = null) {
+        // Official route first: Spotify App Remote connects to Spotify's background service (and can start playback directly).
+        remotePlayedAt = 0L
+        pendingRemoteUri = uri
+        val connected = spotifyAppRemote
+        if (connected != null) { if (uri != null) { pendingRemoteUri = null; playOnRemote(connected, uri) } }
+        else connectSpotifyRemote()
         try {
             val probe = Intent("android.media.browse.MediaBrowserService").setPackage("com.spotify.music")
             val info = packageManager.queryIntentServices(probe, 0).firstOrNull()?.serviceInfo ?: return
