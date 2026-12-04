@@ -747,7 +747,7 @@ class MainActivity : Activity() {
                                     setPadding(dp(10), dp(9), dp(10), dp(9))
                                     isClickable = true
                                     isFocusable = true
-                                    setOnClickListener { openUri(item.url) }
+                                    setOnClickListener { openUri(android.net.Uri.parse(item.url)) }
                                 }
                                 val cover = ImageView(this).apply {
                                     scaleType = ImageView.ScaleType.CENTER_CROP
