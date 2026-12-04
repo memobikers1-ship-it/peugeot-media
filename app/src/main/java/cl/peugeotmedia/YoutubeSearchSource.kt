@@ -65,6 +65,56 @@ class YoutubeSearchSource {
             .take(limit.coerceIn(1, 30))
     }
 
+    /** Search YouTube playlists and return their public metadata. */
+    fun searchPlaylists(query: String, limit: Int = 20): List<YoutubePlaylistResult> {
+        val clean = query.trim().take(160)
+        require(clean.isNotEmpty()) { "Escribe el nombre de una playlist." }
+        initialize()
+        val service = ServiceList.YouTube
+        val handler = service.searchQHFactory.fromQuery(clean, listOf("playlists"), "")
+        val info = SearchInfo.getInfo(service, handler)
+        return info.relatedItems
+            .filterIsInstance<PlaylistInfoItem>()
+            .map { item ->
+                YoutubePlaylistResult(
+                    url = item.url,
+                    title = item.name,
+                    uploader = item.uploaderName.orEmpty(),
+                    thumbnailUrl = item.thumbnails.maxByOrNull { it.height }?.url,
+                    streamCount = item.streamCount.coerceAtLeast(0)
+                )
+            }
+            .distinctBy { it.url }
+            .take(limit.coerceIn(1, 30))
+    }
+
+    /** Extract all available video entries from a public YouTube playlist. */
+    fun loadPlaylist(playlist: YoutubePlaylistResult): YoutubePlaylistDetails {
+        initialize()
+        val info = PlaylistInfo.getInfo(ServiceList.YouTube, playlist.url)
+        val tracks = info.relatedItems
+            .filterIsInstance<StreamInfoItem>()
+            .filter { it.streamType == StreamType.VIDEO_STREAM || it.streamType == StreamType.AUDIO_STREAM }
+            .map { item ->
+                YoutubeSearchResult(
+                    url = item.url,
+                    title = item.name,
+                    uploader = item.uploaderName.orEmpty(),
+                    thumbnailUrl = item.thumbnails.maxByOrNull { it.height }?.url,
+                    durationSeconds = item.duration.coerceAtLeast(0)
+                )
+            }
+            .distinctBy { it.url }
+        val metadata = YoutubePlaylistResult(
+            url = info.url,
+            title = info.name,
+            uploader = info.uploaderName.orEmpty(),
+            thumbnailUrl = info.thumbnails.maxByOrNull { it.height }?.url ?: playlist.thumbnailUrl,
+            streamCount = tracks.size.toLong()
+        )
+        return YoutubePlaylistDetails(metadata, tracks)
+    }
+
     /**
      * Resolves a short-lived progressive audio URL. The URL is returned only for immediate
      * playback and must not be persisted in the local library.
