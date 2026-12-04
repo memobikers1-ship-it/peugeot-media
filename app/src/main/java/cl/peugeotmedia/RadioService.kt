@@ -361,7 +361,7 @@ class RadioService : MediaLibraryService() {
     /** Tab icons (white glyph) for the root tabs, coloured covers for the folders inside them. */
     private fun folderArt(id: String): ByteArray? = when (id) {
         ROOT_ID -> null
-        FAVS_ID -> CarArt.png(CarArt.STAR, false, 0)
+        FAVS_ID -> CarArt.png(CarArt.STAR, true, 0xFFFFB020.toInt())
         ALL_RADIOS_ID, RADIOS_ID -> CarArt.png(CarArt.RADIO, false, 0)
         RM_ID -> CarArt.png(CarArt.NOTE, false, 0)
         SPOTIFY_ID -> CarArt.png(CarArt.SPOTIFY, false, 0)
@@ -511,7 +511,6 @@ class RadioService : MediaLibraryService() {
             when (parentId) {
                 ROOT_ID -> {
                     val items = listOf(
-                        folder(FAVS_ID, "Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()),
                         folder(ALL_RADIOS_ID, "Radios", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()),
                         folder(RM_ID, "RoadMusic", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
                         folder(SPOTIFY_ID, "Spotify", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
@@ -540,12 +539,13 @@ class RadioService : MediaLibraryService() {
                 }
                 ALL_RADIOS_ID -> {
                     val favoriteIds = Favorites.all(this@RadioService)
-                    val items = Stations.all.map { station ->
-                        val item = stationItem(station)
-                        if (station.id !in favoriteIds) item else item.buildUpon().setMediaMetadata(
-                            item.mediaMetadata.buildUpon().setTitle("★ " + station.name).build()
-                        ).build()
-                    }
+                    val items = listOf(folder(FAVS_ID, "Radios favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras())) +
+                        Stations.all.map { station ->
+                            val item = stationItem(station)
+                            if (station.id !in favoriteIds) item else item.buildUpon().setMediaMetadata(
+                                item.mediaMetadata.buildUpon().setTitle("★ " + station.name).build()
+                            ).build()
+                        }
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 RM_ID -> {
@@ -661,7 +661,7 @@ class RadioService : MediaLibraryService() {
                 return Futures.immediateFuture(LibraryResult.ofItem(rootItem(), null))
             }
             if (mediaId == FAVS_ID) {
-                return Futures.immediateFuture(LibraryResult.ofItem(folder(FAVS_ID, "Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()), null))
+                return Futures.immediateFuture(LibraryResult.ofItem(folder(FAVS_ID, "Radios favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()), null))
             }
             if (mediaId == RADIOS_ID) {
                 return Futures.immediateFuture(LibraryResult.ofItem(folder(RADIOS_ID, "Radios de Chile", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS), null))
