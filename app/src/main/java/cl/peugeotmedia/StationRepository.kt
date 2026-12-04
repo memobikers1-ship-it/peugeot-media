@@ -53,8 +53,15 @@ object StationRepository {
     /** Logo address of a station, when the radio directory has one. */
     fun icons(context: Context, station: Station): List<String> {
         val json = context.getSharedPreferences("radio_cache", Context.MODE_PRIVATE).getString(station.id + "_icons", null)
-            ?: return emptyList()
-        return parse(json).filter { it.startsWith("http") }
+        val cached = if (json == null) emptyList() else parse(json).filter { it.startsWith("http") }
+        val d = Stations.DOMAINS[station.id]
+        val extra = if (d == null) emptyList() else listOf(
+            "https://www." + d + "/apple-touch-icon.png",
+            "https://" + d + "/apple-touch-icon.png",
+            "https://www.google.com/s2/favicons?sz=256&domain=" + d,
+            "https://icons.duckduckgo.com/ip3/" + d + ".ico"
+        )
+        return (cached + extra).distinct()
     }
 
     private class Found(val urls: List<String>, val icons: List<String>)

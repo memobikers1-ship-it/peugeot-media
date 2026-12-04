@@ -91,5 +91,46 @@ object Stations {
         Station("Radio Estrella", "Nacional · Variada", listOf("Radio Estrella"))
     )
 
+    /** Sitio web de cada radio: de ahi se saca el logo cuando el directorio no trae uno. */
+    val DOMAINS: Map<String, String> = mapOf(
+        "radio-futuro" to "futuro.cl",
+        "rock-pop" to "rockandpop.cl",
+        "radio-pudahuel" to "pudahuel.cl",
+        "cooperativa" to "cooperativa.cl",
+        "ufro-radio" to "radio.ufro.cl",
+        "radio-araucana" to "radioaraucana.cl",
+        "adn-radio" to "adnradio.cl",
+        "radio-carolina" to "carolina.cl",
+        "radio-coraz-n" to "corazon.cl",
+        "radio-concierto" to "concierto.cl",
+        "fm-dos" to "fmdos.cl",
+        "radio-imagina" to "imagina.cl",
+        "los-40" to "los40.cl",
+        "radioactiva" to "radioactiva.cl",
+        "sonar-fm" to "sonarfm.cl",
+        "radio-rom-ntica" to "romantica.cl",
+        "tele13-radio" to "t13.cl",
+        "radio-infinita" to "infinita.cl",
+        "radio-pauta" to "pauta.cl",
+        "radio-universo" to "universo.cl",
+        "radio-disney" to "radiodisney.cl",
+        "oasis-fm" to "oasis.cl",
+        "radio-zero" to "radiozero.cl",
+        "radio-duna" to "duna.cl",
+        "radio-agricultura" to "radioagricultura.cl",
+        "radio-beethoven" to "beethovenfm.cl",
+        "play-fm" to "playfm.cl",
+        "fm-hit" to "fmhit.cl",
+        "radio-nuevo-mundo" to "nuevomundo.cl",
+        "radio-positiva" to "positiva.cl",
+        "radio-uno" to "radiouno.cl",
+        "radio-paulina" to "paulina.cl",
+        "radio-horizonte" to "horizonte.cl",
+        "radio-chilena" to "radiochilena.cl",
+        "radio-portales" to "radioportales.cl",
+        "radio-rumba" to "rumba.cl",
+        "radio-b-o-b-o" to "biobiochile.cl"
+    )
+
     fun byId(id: String): Station? = all.firstOrNull { it.id == id }
 }
