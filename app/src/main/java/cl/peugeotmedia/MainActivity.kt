@@ -106,6 +106,9 @@ class MainActivity : Activity() {
     private var headerView: View? = null
     private var tabsView: View? = null
     private var npOpen = false
+    private var rpOpen = false
+    private var rpPlay: PlayPauseView? = null
+    private var rpFav: TextView? = null
     private var npSeeking = false
     private var npCover: ImageView? = null
     private var npTitle: TextView? = null
@@ -304,7 +307,7 @@ class MainActivity : Activity() {
         miniText.addView(miniTitle)
         miniText.addView(miniSub)
         miniBar.addView(miniText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        miniBar.setOnClickListener { if (source == "spotify") openSpotifyPlayer() }
+        miniBar.setOnClickListener { if (source == "spotify") openSpotifyPlayer() else if (source == "radio") openRadioPlayer() }
         miniButton = PlayPauseView(this)
         miniButton.setOnClickListener { togglePlay() }
         miniBar.addView(miniButton, LinearLayout.LayoutParams(dp(44), dp(44)))
@@ -440,7 +443,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateMini() {
-        miniBar.visibility = if (source.isEmpty() || npOpen) View.GONE else View.VISIBLE
+        miniBar.visibility = if (source.isEmpty() || npOpen || rpOpen) View.GONE else View.VISIBLE
         if (source == "radio") {
             val c = controller
             val buffering = c != null && c.playWhenReady && c.playbackState == Player.STATE_BUFFERING
@@ -1050,6 +1053,163 @@ class MainActivity : Activity() {
         return if (spotifyDuration > 0) value.coerceAtMost(spotifyDuration) else value
     }
 
+
+    // ---------- Radio player (full screen) ----------
+
+    private fun openRadioPlayer() {
+        val station = Stations.byId(currentRadioId) ?: return
+        rpOpen = true
+        headerView?.visibility = View.GONE
+        tabsView?.visibility = View.GONE
+        miniBar.visibility = View.GONE
+        body.removeAllViews()
+        body.addView(buildRadioPlayer(station))
+        startRpTicker()
+    }
+
+    private fun closeRadioPlayer() {
+        rpOpen = false
+        npHandler.removeCallbacksAndMessages(null)
+        rpPlay = null
+        rpFav = null
+        headerView?.visibility = View.VISIBLE
+        tabsView?.visibility = View.VISIBLE
+        updateMini()
+        renderTab()
+    }
+
+    private fun startRpTicker() {
+        npHandler.removeCallbacksAndMessages(null)
+        val tick = object : Runnable {
+            override fun run() {
+                if (!rpOpen) return
+                val c = controller
+                rpPlay?.playing = c != null && (c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING))
+                npHandler.postDelayed(this, 500)
+            }
+        }
+        npHandler.post(tick)
+    }
+
+    private fun stepStation(delta: Int) {
+        val list = Stations.all
+        val index = list.indexOfFirst { it.id == currentRadioId }
+        if (index < 0) return
+        val next = list[(index + delta + list.size) % list.size]
+        playStation(next)
+        body.removeAllViews()
+        body.addView(buildRadioPlayer(next))
+        miniBar.visibility = View.GONE
+        startRpTicker()
+    }
+
+    private fun buildRadioPlayer(station: Station): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(12), dp(24), dp(16))
+            setBackgroundColor(cBg)
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(GlyphView(this, KIND_DOWN).apply {
+            tint = cText; isClickable = true; isFocusable = true
+            setOnClickListener { closeRadioPlayer() }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        top.addView(label("Radio en vivo", 14f, cText, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(View(this), LinearLayout.LayoutParams(dp(44), dp(44)))
+        root.addView(top, lp(b = 12))
+
+        root.addView(label(station.name, 24f, cText, true).apply {
+            gravity = Gravity.CENTER; maxLines = 2; setPadding(0, dp(4), 0, dp(16))
+        })
+
+        val size = resources.displayMetrics.widthPixels - dp(48)
+        val logoBox = FrameLayout(this)
+        val badge = label(station.initials, 56f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(badgeColor(station.id), 20)
+        }
+        val logo = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(20).toFloat())
+                }
+            }
+            visibility = View.GONE
+        }
+        logoBox.addView(badge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        logoBox.addView(logo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        loadLogo(station, logo)
+        root.addView(logoBox, LinearLayout.LayoutParams(size, size).apply { gravity = Gravity.CENTER_HORIZONTAL })
+
+        val chip = label(station.detail, 13f, cText, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(cSurface2, 18)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        root.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(16)
+        })
+
+        val audio = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        val volume = SeekBar(this).apply {
+            max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+            progress = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+            progressTintList = ColorStateList.valueOf(cText)
+            thumbTintList = ColorStateList.valueOf(cText)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (fromUser) audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, value, 0)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        val volRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        volRow.addView(label("🔈", 18f, cMuted), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        volRow.addView(volume, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
+        volRow.addView(label("🔊", 18f, cMuted), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(volRow, lp(t = 20))
+
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val prev = GlyphView(this, KIND_PREV).apply {
+            tint = cText; isClickable = true; isFocusable = true
+            setOnClickListener { stepStation(-1) }
+        }
+        val play = PlayPauseView(this).apply {
+            isClickable = true; isFocusable = true
+            setOnClickListener { togglePlay() }
+        }
+        rpPlay = play
+        val next = GlyphView(this, KIND_NEXT).apply {
+            tint = cText; isClickable = true; isFocusable = true
+            setOnClickListener { stepStation(1) }
+        }
+        controls.addView(prev, LinearLayout.LayoutParams(0, dp(56), 1f))
+        controls.addView(play, LinearLayout.LayoutParams(dp(84), dp(84)).apply { setMargins(dp(8), 0, dp(8), 0) })
+        controls.addView(next, LinearLayout.LayoutParams(0, dp(56), 1f))
+        root.addView(controls, lp(t = 20))
+
+        val fav = label("", 16f, cAccent, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(12), dp(28), dp(12))
+            isClickable = true; isFocusable = true
+        }
+        fun paintFav() {
+            val on = Favorites.isFavorite(this, station.id)
+            fav.text = if (on) "★  Favorito" else "☆  Agregar a favoritos"
+            fav.background = rounded(if (on) Color.parseColor("#2A2110") else cBg, 28, cAccent)
+        }
+        paintFav()
+        fav.setOnClickListener { Favorites.toggle(this, station.id); paintFav() }
+        rpFav = fav
+        root.addView(fav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(24)
+        })
+        return scroll(root)
+    }
+
     private fun openSpotifyPlayer() {
         npOpen = true
         headerView?.visibility = View.GONE
@@ -1078,7 +1238,7 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (npOpen) closeSpotifyPlayer() else super.onBackPressed()
+        if (npOpen) closeSpotifyPlayer() else if (rpOpen) closeRadioPlayer() else super.onBackPressed()
     }
 
     private fun startNpTicker() {
