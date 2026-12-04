@@ -12,12 +12,14 @@ import java.io.ByteArrayOutputStream
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.RawResourceDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
@@ -42,26 +44,33 @@ class RadioService : MediaLibraryService() {
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setUserAgent("OnTheRoadMedia/0.7")
-        val player = ExoPlayer.Builder(this)
+        val radioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+        val exo = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                true
-            )
+            .setAudioAttributes(radioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
-        player.addListener(object : Player.Listener {
+        exo.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                val item = player.currentMediaItem ?: return
+                val item = exo.currentMediaItem ?: return
                 val next = fallbacks[item.mediaId]?.poll() ?: return
-                player.setMediaItem(item.buildUpon().setUri(next).build())
-                player.prepare()
-                player.play()
+                exo.setMediaItem(item.buildUpon().setUri(next).build())
+                exo.prepare()
+                exo.play()
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // Spotify items are a silent "fake" track: no audio focus (Spotify keeps it), no sound.
+                val spotify = isSpotifyId(mediaItem?.mediaId)
+                exo.setAudioAttributes(radioAttributes, !spotify)
+                exo.repeatMode = if (spotify) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                exo.volume = if (spotify) 0f else 1f
             }
         })
+        val player = RemotePlayer(exo)
         librarySession = MediaLibrarySession.Builder(this, player, LibraryCallback()).build()
     }
 
@@ -75,6 +84,75 @@ class RadioService : MediaLibraryService() {
         librarySession = null
         executor.shutdown()
         super.onDestroy()
+    }
+
+    private val itemCache = ConcurrentHashMap<String, MediaItem>()
+
+    private fun isSpotifyId(id: String?): Boolean =
+        id != null && (id.startsWith(SP_PREFIX) || id.startsWith(TRACK_PREFIX))
+
+    /** The silent stand-in the player "plays" while the real music is in the Spotify app. */
+    private fun spotifyPlaceholder(id: String): MediaItem {
+        val found: MediaMetadata? = if (id.startsWith(TRACK_PREFIX)) {
+            itemCache[id]?.mediaMetadata
+        } else {
+            itemCache[PL_PREFIX + id.removePrefix(SP_PREFIX)]?.mediaMetadata
+                ?.buildUpon()?.setIsBrowsable(false)?.setIsPlayable(true)?.setExtras(null)?.build()
+        }
+        val metadata: MediaMetadata = found ?: MediaMetadata.Builder().setTitle("Spotify").build()
+        return MediaItem.Builder()
+            .setMediaId(id)
+            .setUri(RawResourceDataSource.buildRawResourceUri(R.raw.silence))
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    /** Wraps the real player: for Spotify items, play/pause/next/previous are sent to the Spotify app. */
+    private inner class RemotePlayer(private val exo: ExoPlayer) : ForwardingPlayer(exo) {
+        private fun onSpotify() = isSpotifyId(exo.currentMediaItem?.mediaId)
+
+        private fun spotifyCall(block: (SpotifyClient) -> Unit) {
+            executor.execute { try { block(SpotifyClient(this@RadioService)) } catch (_: Exception) { } }
+        }
+
+        override fun getAvailableCommands(): Player.Commands {
+            val base = super.getAvailableCommands()
+            if (!onSpotify()) return base
+            return base.buildUpon()
+                .addAll(
+                    Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_PREVIOUS,
+                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
+                )
+                .build()
+        }
+
+        override fun isCommandAvailable(command: Int): Boolean = availableCommands.contains(command)
+
+        override fun play() {
+            if (onSpotify()) spotifyCall { it.resume() }
+            super.play()
+        }
+
+        override fun pause() {
+            if (onSpotify()) spotifyCall { it.pause() }
+            super.pause()
+        }
+
+        override fun seekToNext() {
+            if (onSpotify()) spotifyCall { it.next() } else super.seekToNext()
+        }
+
+        override fun seekToNextMediaItem() {
+            if (onSpotify()) spotifyCall { it.next() } else super.seekToNextMediaItem()
+        }
+
+        override fun seekToPrevious() {
+            if (onSpotify()) spotifyCall { it.previous() } else super.seekToPrevious()
+        }
+
+        override fun seekToPreviousMediaItem() {
+            if (onSpotify()) spotifyCall { it.previous() } else super.seekToPreviousMediaItem()
+        }
     }
 
     private val artCache = ConcurrentHashMap<String, ByteArray>()
@@ -275,7 +353,7 @@ class RadioService : MediaLibraryService() {
                             } else {
                                 val lists = spotify.playlists()
                                 if (lists.isEmpty()) listOf(noticeItem("No hay playlists en tu cuenta"))
-                                else lists.map { playlistItem(it) }
+                                else lists.map { playlistItem(it).also { item -> itemCache[item.mediaId] = item } }
                             }
                         } catch (e: Exception) {
                             listOf(noticeItem("No se pudieron cargar las playlists"))
@@ -291,7 +369,7 @@ class RadioService : MediaLibraryService() {
                         executor.execute {
                             val items: List<MediaItem> = try {
                                 val tracks = SpotifyClient(this@RadioService).playlistTracks(playlistId)
-                                listOf(playAllItem(playlistId)) + tracks.map { trackItem(playlistId, it) }
+                                listOf(playAllItem(playlistId)) + tracks.map { t -> trackItem(playlistId, t).also { item -> itemCache[item.mediaId] = item } }
                             } catch (e: Exception) {
                                 listOf(noticeItem("No se pudieron cargar las canciones"))
                             }
@@ -346,7 +424,7 @@ class RadioService : MediaLibraryService() {
                         }
                     } catch (_: Exception) { }
                 }
-                future.setException(IllegalStateException("Reproduciendo en Spotify"))
+                future.set(mutableListOf(spotifyPlaceholder(spotifyItem.mediaId)))
                 return future
             }
             executor.execute {
