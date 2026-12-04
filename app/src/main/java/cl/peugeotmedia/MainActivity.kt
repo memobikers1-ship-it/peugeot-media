@@ -733,162 +733,275 @@ class MainActivity : Activity() {
         return row
     }
 
-    // ---------- RoadMusic ----------
+    // ---------- RoadMusic (Audius) ----------
+
+    private val rmLibrary by lazy { RoadMusicLibrary(this) }
+    private var rmSection = 0          // 0 Inicio, 1 Buscar, 2 Biblioteca
+    private var rmGenre: String? = null
+    private var rmQuery = ""
+    private var rmLibTab = 0           // 0 Recientes, 1 Me gusta, 2 Playlists
+    private var rmPlaylist: String? = null
+
+    private fun rmRefresh() { if (tab == 2) renderTab() }
 
     private fun roadMusicView(): View {
         val col = column()
-        col.addView(label("RoadMusic", 28f, cText, true))
-        col.addView(label("Tu música para el camino", 14f, cMuted).apply {
-            setPadding(0, dp(2), 0, dp(16))
-        })
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val title = when (rmSection) {
+            1 -> "Buscar"
+            2 -> "Tu biblioteca"
+            else -> if (hour < 12) "Buenos días" else if (hour < 20) "Buenas tardes" else "Buenas noches"
+        }
+        col.addView(label(title, 28f, cText, true))
+        col.addView(label("Música independiente de Audius", 12f, cMuted).apply { setPadding(0, dp(2), 0, dp(12)) })
 
+        // Navegación interna
+        val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Inicio", "Buscar", "Biblioteca").forEachIndexed { i, n ->
+            val sel = i == rmSection
+            nav.addView(
+                label(n, 13f, if (sel) cOnAccent else cText, true).apply {
+                    gravity = Gravity.CENTER
+                    background = ripple(rounded(if (sel) cAccent else cSurface, 20, if (sel) null else cLine))
+                    setPadding(0, dp(10), 0, dp(10))
+                    isClickable = true
+                    setOnClickListener { rmSection = i; rmPlaylist = null; rmRefresh() }
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (i > 0) leftMargin = dp(6)
+                }
+            )
+        }
+        col.addView(nav, lp(b = 14))
+
+        when (rmSection) {
+            1 -> rmSearchSection(col)
+            2 -> rmLibrarySection(col)
+            else -> rmHomeSection(col)
+        }
+        return scroll(col)
+    }
+
+    private fun rmSectionTitle(t: String) = label(t, 18f, cText, true).apply { setPadding(0, dp(10), 0, dp(8)) }
+
+    private fun rmChip(text: String, selected: Boolean, onClick: () -> Unit): TextView =
+        label(text, 12f, if (selected) cOnAccent else cText, true).apply {
+            background = ripple(rounded(if (selected) cAccent else cSurface, 18, if (selected) null else cLine))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+
+    private fun rmHomeSection(col: LinearLayout) {
+        val tiles = listOf(
+            Triple("Rock", "Rock", true), Triple("Para manejar", "Pop", true), Triple("Chill", "Lo-Fi", true),
+            Triple("Electrónica", "Electronic", true), Triple("Mis favoritas", "", false), Triple("Recientes", "", false)
+        )
+        tiles.chunked(2).forEach { pair ->
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEachIndexed { i, (name, genre, isGenre) ->
+                val sel = isGenre && rmGenre == genre
+                r.addView(
+                    label(name, 14f, if (sel) cOnAccent else cText, true).apply {
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = ripple(rounded(if (sel) cAccent else cSurface, 14, cLine))
+                        setPadding(dp(14), dp(18), dp(14), dp(18))
+                        isClickable = true
+                        setOnClickListener {
+                            if (isGenre) { rmGenre = if (rmGenre == genre) null else genre }
+                            else { rmSection = 2; rmLibTab = if (name == "Recientes") 0 else 1 }
+                            rmRefresh()
+                        }
+                    },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) leftMargin = dp(8) }
+                )
+            }
+            col.addView(r, lp(b = 8))
+        }
+
+        val recents = rmLibrary.recents()
+        if (recents.isNotEmpty()) {
+            col.addView(rmSectionTitle("Escuchado recientemente"))
+            val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            recents.take(12).forEach { t ->
+                val item = column().apply { isClickable = true; setOnClickListener { rmPlay(t) } }
+                val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = rounded(cSurface2, 12) }
+                item.addView(cover, LinearLayout.LayoutParams(dp(120), dp(120)))
+                t.artworkUrl?.let { loadImage(it, cover) }
+                item.addView(label(t.title, 12f, cText, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(6), 0, 0) },
+                    LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT))
+                item.addView(label(t.artist, 11f, cMuted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END },
+                    LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT))
+                row.addView(item, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(10) })
+            }
+            hs.addView(row)
+            col.addView(hs, lp(b = 6))
+        }
+
+        col.addView(rmSectionTitle(if (rmGenre == null) "Hecho para ti" else "Lo más escuchado · ${rmGenre}"))
+        val list = column()
+        val status = label("Cargando música…", 12f, cMuted)
+        col.addView(status, lp(b = 6))
+        col.addView(list)
+        val genre = rmGenre
+        rmLoad(status, list) { AudiusClient.trending(genre) }
+    }
+
+    private fun rmSearchSection(col: LinearLayout) {
         val search = EditText(this).apply {
-            hint = "Buscar canciones o artistas"
-            setHintTextColor(cMuted)
-            setTextColor(cText)
-            textSize = 15f
+            hint = "Canciones o artistas"
+            setHintTextColor(cMuted); setTextColor(cText); textSize = 15f
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
             background = rounded(cSurface, 16, cLine)
             setPadding(dp(16), dp(14), dp(16), dp(14))
+            setText(rmQuery)
         }
+        col.addView(search, lp(b = 10))
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) }
+        listOf("Todo" to null, "Rock" to "Rock", "Pop" to "Pop", "Chill" to "Lo-Fi", "Electrónica" to "Electronic").forEach { (n, g) ->
+            chips.addView(rmChip(n, rmGenre == g) { rmGenre = g; rmQuery = ""; rmRefresh() },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+        }
+        col.addView(hs, lp(b = 12))
+        val list = column()
+        val status = label("", 12f, cMuted)
+        col.addView(status, lp(b = 6))
+        col.addView(list)
+        search.setOnEditorActionListener { _, _, _ ->
+            rmQuery = search.text.toString().trim()
+            rmRefresh()
+            true
+        }
+        val q = rmQuery
+        val genre = rmGenre
+        if (q.isNotBlank()) {
+            status.text = "Buscando…"
+            rmLoad(status, list) { AudiusClient.search(q) }
+        } else {
+            status.text = "Cargando…"
+            rmLoad(status, list) { AudiusClient.trending(genre) }
+        }
+    }
 
-        col.addView(search, lp(b = 8))
-        val results = column()
-        val status = label("Busca canciones y artistas en YouTube.", 12f, cMuted)
-        col.addView(button("Buscar música") {
-            val query = search.text.toString().trim()
-            if (query.isBlank()) {
-                toast("Escribe una canción o artista.")
-            } else {
-                status.text = "Buscando en YouTube…"
-                results.removeAllViews()
-                Thread {
-                    try {
-                        val found = YoutubeSearchSource().search(query)
-                        runOnUiThread {
-                            results.removeAllViews()
-                            status.text = if (found.isEmpty()) "No se encontraron resultados." else "${found.size} resultados de YouTube"
-                            found.forEach { item ->
-                                val row = LinearLayout(this).apply {
-                                    orientation = LinearLayout.HORIZONTAL
-                                    gravity = Gravity.CENTER_VERTICAL
-                                    background = ripple(rounded(cSurface, 14, cLine))
-                                    setPadding(dp(10), dp(9), dp(10), dp(9))
-                                    isClickable = true
-                                    isFocusable = true
-                                    setOnClickListener {
-                                        isEnabled = false
-                                        status.text = "Preparando audio de ${item.title}…"
-                                        Thread {
-                                            try {
-                                                val audioUrl = YoutubeSearchSource().resolveAudioUrl(item.url)
-                                                runOnUiThread {
-                                                    isEnabled = true
-                                                    playRoadMusicTrack(
-                                                        RoadMusicTrack(
-                                                            id = item.url.hashCode().toString(),
-                                                            title = item.title,
-                                                            artist = item.uploader,
-                                                            artworkUrl = item.thumbnailUrl,
-                                                            streamUrl = audioUrl
-                                                        )
-                                                    )
-                                                    status.text = "Reproduciendo desde RoadMusic."
-                                                }
-                                            } catch (e: Exception) {
-                                                runOnUiThread {
-                                                    isEnabled = true
-                                                    status.text = "No se pudo preparar esta canción."
-                                                    toast(e.message?.take(140) ?: "Error al obtener el audio.")
-                                                }
-                                            }
-                                        }.start()
-                                    }
-                                }
-                                val cover = ImageView(this).apply {
-                                    scaleType = ImageView.ScaleType.CENTER_CROP
-                                    background = rounded(cSurface2, 10)
-                                }
-                                row.addView(cover, LinearLayout.LayoutParams(dp(58), dp(58)))
-                                item.thumbnailUrl?.let { loadImage(it, cover) }
-                                val textCol = column()
-                                textCol.addView(label(item.title, 13f, cText, true))
-                                textCol.addView(label(item.uploader, 11f, cMuted).apply { setPadding(0, dp(3), 0, 0) })
-                                val duration = if (item.durationSeconds > 0) {
-                                    val mins = item.durationSeconds / 60
-                                    val secs = item.durationSeconds % 60
-                                    "%d:%02d".format(mins, secs)
-                                } else "YouTube"
-                                textCol.addView(label(duration, 10f, cAccent).apply { setPadding(0, dp(3), 0, 0) })
-                                row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                    leftMargin = dp(12)
-                                })
-                                results.addView(row, lp(b = 8))
-                            }
-                        }
-                    } catch (e: Exception) {
-                        runOnUiThread {
-                            results.removeAllViews()
-                            status.text = "No se pudo buscar. Intenta nuevamente."
-                            toast(e.message?.take(120) ?: "Error de búsqueda en YouTube.")
-                        }
-                    }
-                }.start()
+    private fun rmLibrarySection(col: LinearLayout) {
+        val pl = rmPlaylist
+        if (pl != null) {
+            col.addView(rmChip("‹  Volver", false) { rmPlaylist = null; rmRefresh() }, lp(b = 10))
+            col.addView(rmSectionTitle(pl))
+            val items = rmLibrary.playlistTracks(pl)
+            if (items.isEmpty()) col.addView(label("Playlist vacía. Mantén presionada una canción para agregarla.", 12f, cMuted))
+            items.forEach { col.addView(rmTrackRow(it, items), lp(b = 8)) }
+            return
+        }
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Recientes", "Me gusta", "Playlists").forEachIndexed { i, n ->
+            chips.addView(rmChip(n, rmLibTab == i) { rmLibTab = i; rmRefresh() },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+        }
+        col.addView(chips, lp(b = 12))
+        when (rmLibTab) {
+            2 -> {
+                col.addView(rmChip("+  Nueva playlist", true) { rmNewPlaylist() }, lp(b = 12))
+                val names = rmLibrary.playlistNames()
+                if (names.isEmpty()) col.addView(label("Aún no tienes playlists.", 12f, cMuted))
+                names.forEach { n ->
+                    col.addView(
+                        label("▤  $n  ·  ${rmLibrary.playlistTrackIds(n).size}", 14f, cText, true).apply {
+                            background = ripple(rounded(cSurface, 14, cLine))
+                            setPadding(dp(14), dp(16), dp(14), dp(16))
+                            isClickable = true
+                            setOnClickListener { rmPlaylist = n; rmRefresh() }
+                        }, lp(b = 8)
+                    )
+                }
             }
-        })
-        col.addView(status, lp(b = 10))
-        col.addView(results, lp(b = 16))
-
-
-        val hero = card().apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#392018"), Color.parseColor("#17131B"), cSurface)
-            ).apply { cornerRadius = dp(20).toFloat() }
-            addView(label("ROADMUSIC", 12f, cAccent, true).apply { letterSpacing = 0.22f })
-            addView(label("Música sin límites", 23f, cText, true).apply {
-                setPadding(0, dp(8), 0, dp(4))
-            })
-            addView(label(
-                "Un espacio independiente para descubrir música, guardar favoritos y crear tus listas.",
-                13f, cMuted
-            ))
+            else -> {
+                val items = if (rmLibTab == 0) rmLibrary.recents() else rmLibrary.favorites()
+                if (items.isEmpty()) col.addView(label(if (rmLibTab == 0) "Todavía no has escuchado nada." else "Toca el corazón en una canción para guardarla aquí.", 12f, cMuted))
+                items.forEach { col.addView(rmTrackRow(it, items), lp(b = 8)) }
+            }
         }
-        col.addView(hero, lp(b = 18))
+    }
 
-        col.addView(label("EXPLORAR", 12f, cAccent, true).apply {
-            letterSpacing = 0.16f
-            setPadding(0, 0, 0, dp(8))
-        })
-        val info = card()
-        info.addView(label("Búsqueda de YouTube", 17f, cText, true))
-        info.addView(label(
-            "Toca una canción para preparar su audio y reproducirlo aquí, sin abrir la aplicación de YouTube.",
-            13f, cMuted
-        ).apply { setPadding(0, dp(6), 0, 0) })
-        col.addView(info, lp(b = 16))
+    private fun rmNewPlaylist() {
+        val input = EditText(this).apply { hint = "Nombre"; isSingleLine = true }
+        AlertDialog.Builder(this).setTitle("Nueva playlist").setView(input)
+            .setPositiveButton("Crear") { _, _ ->
+                val n = input.text.toString().trim()
+                if (n.isNotEmpty()) { rmLibrary.savePlaylist(n, emptyList()); rmRefresh() }
+            }.setNegativeButton("Cancelar", null).show()
+    }
 
-        col.addView(label("TU BIBLIOTECA", 12f, cAccent, true).apply {
-            letterSpacing = 0.16f
-            setPadding(0, 0, 0, dp(8))
-        })
-        val library = LinearLayout(this).apply {
+    private fun rmPlay(t: RoadMusicTrack) {
+        rmLibrary.addRecent(t)
+        playRoadMusicTrack(t)
+    }
+
+    private fun rmLoad(status: TextView, list: LinearLayout, fetch: () -> List<RoadMusicTrack>) {
+        Thread {
+            try {
+                val found = fetch()
+                runOnUiThread {
+                    list.removeAllViews()
+                    status.text = if (found.isEmpty()) "No se encontraron canciones." else ""
+                    status.visibility = if (found.isEmpty()) View.VISIBLE else View.GONE
+                    found.forEach { list.addView(rmTrackRow(it, found), lp(b = 8)) }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.visibility = View.VISIBLE
+                    status.text = "No se pudo cargar la música. Revisa tu conexión."
+                }
+            }
+        }.start()
+    }
+
+    private fun rmTrackRow(t: RoadMusicTrack, context: List<RoadMusicTrack>): View {
+        val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            background = ripple(rounded(cSurface, 14, cLine))
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            isClickable = true
+            setOnClickListener { rmPlay(t) }
+            setOnLongClickListener { rmAddToPlaylistDialog(t); true }
         }
-        listOf("♡  Favoritos", "▤  Playlists").forEach { title ->
-            val tile = card().apply {
-                gravity = Gravity.CENTER
-                addView(label(title, 14f, cText, true))
-                addView(label("Próximamente", 11f, cMuted).apply { setPadding(0, dp(4), 0, 0) })
-            }
-            library.addView(tile, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (title.startsWith("♡")) rightMargin = dp(6) else leftMargin = dp(6)
-            })
+        val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = rounded(cSurface2, 10) }
+        row.addView(cover, LinearLayout.LayoutParams(dp(56), dp(56)))
+        t.artworkUrl?.let { loadImage(it, cover) }
+        val textCol = column()
+        textCol.addView(label(t.title, 13f, cText, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        textCol.addView(label(t.artist, 11f, cMuted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, 0) })
+        val secs = AudiusClient.durationOf(t.id)
+        if (secs > 0) textCol.addView(label("%d:%02d".format(secs / 60, secs % 60), 10f, cAccent).apply { setPadding(0, dp(3), 0, 0) })
+        row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(12) })
+        val heart = label(if (rmLibrary.isFavorite(t.id)) "♥" else "♡", 22f, if (rmLibrary.isFavorite(t.id)) cAccent else cMuted).apply {
+            setPadding(dp(10), dp(4), dp(6), dp(4))
+            isClickable = true
         }
-        col.addView(library)
-        return scroll(col)
+        heart.setOnClickListener {
+            val now = !rmLibrary.isFavorite(t.id)
+            rmLibrary.rememberTrack(t)
+            rmLibrary.setFavorite(t.id, now)
+            heart.text = if (now) "♥" else "♡"
+            heart.setTextColor(if (now) cAccent else cMuted)
+        }
+        row.addView(heart)
+        return row
+    }
+
+    private fun rmAddToPlaylistDialog(t: RoadMusicTrack) {
+        val names = rmLibrary.playlistNames()
+        if (names.isEmpty()) { toast("Crea una playlist en Biblioteca primero."); return }
+        AlertDialog.Builder(this).setTitle("Agregar a playlist")
+            .setItems(names.toTypedArray()) { _, i ->
+                rmLibrary.addToPlaylist(names[i], t)
+                toast("Agregada a ${names[i]}")
+            }.show()
     }
 
     // ---------- Spotify ----------

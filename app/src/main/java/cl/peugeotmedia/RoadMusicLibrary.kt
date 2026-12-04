@@ -89,7 +89,53 @@ class RoadMusicLibrary(context: Context) {
         JSONObject()
     }
 
+    // ---- Metadatos locales (sin URLs de stream; se reconstruyen desde el id) ----
+
+    fun rememberTrack(t: RoadMusicTrack) {
+        val all = readTracks()
+        all.put(t.id, JSONObject().put("t", t.title).put("a", t.artist).put("g", t.album).put("i", t.artworkUrl ?: ""))
+        prefs.edit().putString(KEY_TRACKS, all.toString()).apply()
+    }
+
+    fun track(id: String): RoadMusicTrack? {
+        val o = readTracks().optJSONObject(id) ?: return null
+        return RoadMusicTrack(
+            id = id, title = o.optString("t"), artist = o.optString("a"), album = o.optString("g"),
+            artworkUrl = o.optString("i").ifBlank { null }, streamUrl = AudiusClient.streamUrl(id)
+        )
+    }
+
+    fun addRecent(t: RoadMusicTrack) {
+        rememberTrack(t)
+        val ids = recentIds().toMutableList()
+        ids.remove(t.id)
+        ids.add(0, t.id)
+        prefs.edit().putString(KEY_RECENTS, JSONArray(ids.take(30)).toString()).apply()
+    }
+
+    fun recentIds(): List<String> = try {
+        val a = JSONArray(prefs.getString(KEY_RECENTS, "[]"))
+        (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+    } catch (_: Exception) { emptyList() }
+
+    fun recents(): List<RoadMusicTrack> = recentIds().mapNotNull { track(it) }
+
+    fun favorites(): List<RoadMusicTrack> = favoriteIds().mapNotNull { track(it) }
+
+    fun playlistTracks(name: String): List<RoadMusicTrack> = playlistTrackIds(name).mapNotNull { track(it) }
+
+    fun addToPlaylist(name: String, t: RoadMusicTrack) {
+        rememberTrack(t)
+        savePlaylist(name, playlistTrackIds(name) + t.id)
+    }
+
+    private fun readTracks(): JSONObject = try {
+        JSONObject(prefs.getString(KEY_TRACKS, "{}") ?: "{}")
+    } catch (_: Exception) { JSONObject() }
+
     private companion object {
+        const val KEY_TRACKS = "track_meta"
+        const val KEY_RECENTS = "recent_ids"
         const val KEY_FAVORITES = "favorite_track_ids"
         const val KEY_PLAYLISTS = "playlists"
     }
