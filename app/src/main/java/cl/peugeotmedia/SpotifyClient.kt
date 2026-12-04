@@ -285,11 +285,37 @@ class SpotifyClient(context: Context) {
         return request("PUT", "https://api.spotify.com/v1/me/player/repeat?state=" + mode, token, "").first
     }
 
-    fun playItem(uri: String, type: String): Int {
+    fun playItem(uri: String, type: String, deviceId: String? = null): Int {
         val token = accessToken() ?: return 401
         val body = if (type == "track") JSONObject().put("uris", org.json.JSONArray().put(uri)).toString()
                    else JSONObject().put("context_uri", uri).toString()
-        return request("PUT", "https://api.spotify.com/v1/me/player/play", token, body).first
+        val suffix = if (deviceId != null) "?device_id=" + URLEncoder.encode(deviceId, "UTF-8") else ""
+        return request("PUT", "https://api.spotify.com/v1/me/player/play$suffix", token, body).first
+    }
+
+    /** Ids of devices Spotify can play on right now (phone first). Empty when none is awake. */
+    fun devices(): List<String> {
+        val token = accessToken() ?: return emptyList()
+        val (status, body) = request("GET", "https://api.spotify.com/v1/me/player/devices", token)
+        if (status !in 200..299) return emptyList()
+        val array = try { JSONObject(body).optJSONArray("devices") } catch (_: Exception) { null } ?: return emptyList()
+        val phones = ArrayList<String>()
+        val others = ArrayList<String>()
+        for (i in 0 until array.length()) {
+            val d = array.optJSONObject(i) ?: continue
+            val id = d.optString("id")
+            if (id.isEmpty() || d.optBoolean("is_restricted", false)) continue
+            val list = if (d.optString("type").equals("Smartphone", true)) phones else others
+            if (d.optBoolean("is_active", false)) list.add(0, id) else list.add(id)
+        }
+        return phones + others
+    }
+
+    /** Wakes a device up so the next play call is accepted. */
+    fun transfer(deviceId: String): Int {
+        val token = accessToken() ?: return 401
+        val body = JSONObject().put("device_ids", org.json.JSONArray().put(deviceId)).put("play", false).toString()
+        return request("PUT", "https://api.spotify.com/v1/me/player", token, body).first
     }
 
     fun next(): Int {
@@ -320,7 +346,11 @@ class SpotifyClient(context: Context) {
 
     fun resume(): Int {
         val token = accessToken() ?: return 401
-        val (status, deviceId) = activeDeviceId(token)
+        var (status, deviceId) = activeDeviceId(token)
+        if (deviceId == null) {
+            val any = devices().firstOrNull()
+            if (any != null) { transfer(any); deviceId = any; status = 200 }
+        }
         if (status !in 200..299 || deviceId == null) return if (status == 204) 404 else status
         val url = "https://api.spotify.com/v1/me/player/play?device_id=" + URLEncoder.encode(deviceId, "UTF-8")
         return request("PUT", url, token, "").first

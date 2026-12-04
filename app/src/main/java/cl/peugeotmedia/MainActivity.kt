@@ -182,7 +182,7 @@ class MainActivity : Activity() {
             }
             override fun onFailure(throwable: Throwable) {
                 remoteConnecting = false
-                runOnUiThread { toast("No se pudo conectar con Spotify: ${throwable.message ?: "comprueba que Spotify esté instalado y abierto"}") }
+                // App Remote is optional: playback works through the Web API when it is unavailable.
             }
         })
     }
@@ -352,7 +352,7 @@ class MainActivity : Activity() {
                         runOnUiThread {
                             spotifyPlaying = false
                             updateMini()
-                            toast("No hay un dispositivo Spotify activo. Abre Spotify en este teléfono y selecciona Este teléfono.")
+                            showSpotifyProblem("Spotify está dormido. Toca una playlist o canción para despertarlo, o abre Spotify y pon cualquier canción.")
                         }
                         return@Thread
                     }
@@ -1096,6 +1096,73 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    /** Plays through the Spotify Web API; wakes the phone's Spotify (opening it if needed). Runs in a background thread. */
+    private fun playViaWebApi(uri: String, type: String) {
+        Thread {
+            var code = spotify.playItem(uri, type)
+            if (code == 404) {
+                var device = spotify.devices().firstOrNull()
+                if (device == null) {
+                    runOnUiThread {
+                        toast("Abriendo Spotify para activar el reproductor…")
+                        openSpotifyUri(uri)
+                    }
+                    for (i in 0 until 7) {
+                        try { Thread.sleep(2000) } catch (_: InterruptedException) { }
+                        device = spotify.devices().firstOrNull()
+                        if (device != null) break
+                    }
+                    if (device != null) runOnUiThread { bringToFront() }
+                }
+                if (device != null) {
+                    spotify.transfer(device)
+                    try { Thread.sleep(700) } catch (_: InterruptedException) { }
+                    code = spotify.playItem(uri, type, device)
+                    if (code == 404) {
+                        try { Thread.sleep(1500) } catch (_: InterruptedException) { }
+                        code = spotify.playItem(uri, type, device)
+                    }
+                }
+            }
+            runOnUiThread {
+                if (code in 200..299) {
+                    spotifyPlaying = true
+                    updateMini()
+                    startSpotifyPolling()
+                } else {
+                    spotifyPlaying = false
+                    updateMini()
+                    showSpotifyProblem(
+                        when (code) {
+                            403 -> "Spotify no permitió reproducir. Se necesita una cuenta Premium."
+                            401 -> "Tu sesión de Spotify venció. Vuelve a conectar la cuenta."
+                            404 -> "Spotify no está activo. Abre la app de Spotify, pon cualquier canción un segundo y vuelve a intentar."
+                            else -> "No se pudo reproducir en Spotify (código $code)."
+                        }
+                    )
+                }
+            }
+        }.start()
+    }
+
+    private fun showSpotifyProblem(message: String) {
+        if (isFinishing) return
+        AlertDialog.Builder(this)
+            .setTitle("Spotify")
+            .setMessage(message)
+            .setPositiveButton("Entendido", null)
+            .show()
+    }
+
+    private fun bringToFront() {
+        try {
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            )
+        } catch (_: Exception) { }
+    }
+
     private fun playSpotifyItem(item: SpotifySearchItem) {
         controller?.pause()
         source = "spotify"
@@ -1104,17 +1171,7 @@ class MainActivity : Activity() {
         spotifyImageUrl = item.imageUrl
         spotifyPlaying = false
         updateMini()
-        pendingRemoteUri = item.uri
-        val remote = spotifyAppRemote
-        if (remote != null) {
-            pendingRemoteUri = null
-            remote.playerApi.play(item.uri)
-                .setResultCallback { runOnUiThread { spotifyPlaying = true; updateMini(); startSpotifyPolling() } }
-                .setErrorCallback { error -> runOnUiThread { spotifyPlaying = false; updateMini(); toast("Spotify no pudo iniciar: ${error.message ?: "error de reproducción"}") } }
-        } else {
-            connectSpotifyRemote()
-            toast("Conectando con Spotify para iniciar la reproducción…")
-        }
+        playViaWebApi(item.uri, item.type)
     }
 
     private fun loadPlaylists() {
@@ -1172,17 +1229,7 @@ class MainActivity : Activity() {
         spotifyImageUrl = p.imageUrl
         spotifyPlaying = false
         updateMini()
-        pendingRemoteUri = p.uri
-        val remote = spotifyAppRemote
-        if (remote != null) {
-            pendingRemoteUri = null
-            remote.playerApi.play(p.uri)
-                .setResultCallback { runOnUiThread { spotifyPlaying = true; updateMini(); startSpotifyPolling() } }
-                .setErrorCallback { error -> runOnUiThread { spotifyPlaying = false; updateMini(); toast("Spotify no pudo iniciar: ${error.message ?: "error de reproducción"}") } }
-        } else {
-            connectSpotifyRemote()
-            toast("Conectando con Spotify para reproducir la playlist…")
-        }
+        playViaWebApi(p.uri, "playlist")
     }
 
     private fun handleIntent(i: Intent?) {
