@@ -188,6 +188,40 @@ class SpotifyClient(context: Context) {
     }
 
     @Throws(Exception::class)
+    /** Songs of a playlist (first 100). */
+    fun playlistTracks(id: String): List<SpotifySearchItem> {
+        val token = accessToken() ?: throw IllegalStateException("Tu sesión de Spotify venció. Vuelve a conectar.")
+        var (status, body) = request("GET", "https://api.spotify.com/v1/playlists/$id/items?limit=50", token)
+        if (status !in 200..299) {
+            val old = request("GET", "https://api.spotify.com/v1/playlists/$id/tracks?limit=50", token)
+            status = old.first; body = old.second
+        }
+        if (status !in 200..299) throw IllegalStateException("No se pudieron cargar las canciones (código $status)")
+        val arr = JSONObject(body).optJSONArray("items") ?: return emptyList()
+        val out = ArrayList<SpotifySearchItem>()
+        for (i in 0 until arr.length()) {
+            val entry = arr.optJSONObject(i) ?: continue
+            val t = entry.optJSONObject("item") ?: entry.optJSONObject("track") ?: continue
+            val uri = t.optString("uri")
+            if (!uri.startsWith("spotify:track:")) continue
+            val artists = t.optJSONArray("artists")
+            val names = if (artists == null) "" else (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.optString("name") }.joinToString(", ")
+            val imgs = t.optJSONObject("album")?.optJSONArray("images")
+            val image = if (imgs != null && imgs.length() > 0) imgs.optJSONObject(imgs.length() / 2)?.optString("url") else null
+            out.add(SpotifySearchItem(t.optString("id"), t.optString("name"), names, uri, "track", image?.ifEmpty { null }))
+        }
+        return out
+    }
+
+    /** Plays a playlist, optionally starting at one song of it. */
+    fun playContext(contextUri: String, offsetUri: String? = null, deviceId: String? = null): Int {
+        val token = accessToken() ?: return 401
+        val json = JSONObject().put("context_uri", contextUri)
+        if (offsetUri != null) json.put("offset", JSONObject().put("uri", offsetUri))
+        val suffix = if (deviceId != null) "?device_id=" + URLEncoder.encode(deviceId, "UTF-8") else ""
+        return request("PUT", "https://api.spotify.com/v1/me/player/play$suffix", token, json.toString()).first
+    }
+
     fun albumTracks(id: String): List<SpotifySearchItem> {
         val token = accessToken() ?: throw IllegalStateException("Tu sesión de Spotify venció. Vuelve a conectar.")
         val (status, body) = request("GET", "https://api.spotify.com/v1/albums/$id/tracks?limit=50", token)
