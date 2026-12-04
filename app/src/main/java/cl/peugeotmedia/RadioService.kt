@@ -353,9 +353,22 @@ class RadioService : MediaLibraryService() {
                 .setIsPlayable(false)
                 .setMediaType(type)
                 .setExtras(extras)
+                .apply { folderArt(id)?.let { setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) } }
                 .build()
         )
         .build()
+
+    /** Tab icons (white glyph) for the root tabs, coloured covers for the folders inside them. */
+    private fun folderArt(id: String): ByteArray? = when (id) {
+        ROOT_ID -> null
+        FAVS_ID -> CarArt.png(CarArt.STAR, false, 0)
+        ALL_RADIOS_ID, RADIOS_ID -> CarArt.png(CarArt.RADIO, false, 0)
+        RM_ID -> CarArt.png(CarArt.NOTE, false, 0)
+        SPOTIFY_ID -> CarArt.png(CarArt.SPOTIFY, false, 0)
+        RECENT_ID, SONGS_ID, RM_RECENTS_ID -> CarArt.png(CarArt.CLOCK, true, 0xFF2E6BE6.toInt())
+        RM_FAVS_ID -> CarArt.png(CarArt.HEART, true, 0xFFE0405A.toInt())
+        else -> CarArt.png(CarArt.LIST, true, 0xFF8066FF.toInt())
+    }
 
     private fun rootItem(): MediaItem = folder(ROOT_ID, "On The Road Media", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
 
@@ -498,7 +511,7 @@ class RadioService : MediaLibraryService() {
             when (parentId) {
                 ROOT_ID -> {
                     val items = listOf(
-                        folder(FAVS_ID, "★ Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()),
+                        folder(FAVS_ID, "Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()),
                         folder(ALL_RADIOS_ID, "Radios", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()),
                         folder(RM_ID, "RoadMusic", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
                         folder(SPOTIFY_ID, "Spotify", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
@@ -650,7 +663,7 @@ class RadioService : MediaLibraryService() {
                 return Futures.immediateFuture(LibraryResult.ofItem(rootItem(), null))
             }
             if (mediaId == FAVS_ID) {
-                return Futures.immediateFuture(LibraryResult.ofItem(folder(FAVS_ID, "★ Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()), null))
+                return Futures.immediateFuture(LibraryResult.ofItem(folder(FAVS_ID, "Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()), null))
             }
             if (mediaId == RADIOS_ID) {
                 return Futures.immediateFuture(LibraryResult.ofItem(folder(RADIOS_ID, "Radios de Chile", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS), null))
