@@ -498,7 +498,8 @@ class RadioService : MediaLibraryService() {
             when (parentId) {
                 ROOT_ID -> {
                     val items = listOf(
-                        folder(RADIOS_ID, "Radios de Chile", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS),
+                        folder(FAVS_ID, "★ Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()),
+                        folder(ALL_RADIOS_ID, "Radios", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()),
                         folder(RM_ID, "RoadMusic", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
                         folder(SPOTIFY_ID, "Spotify", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
                     )
@@ -525,7 +526,13 @@ class RadioService : MediaLibraryService() {
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 ALL_RADIOS_ID -> {
-                    val items = Stations.all.map { stationItem(it) }
+                    val favoriteIds = Favorites.all(this@RadioService)
+                    val items = Stations.all.map { station ->
+                        val item = stationItem(station)
+                        if (station.id !in favoriteIds) item else item.buildUpon().setMediaMetadata(
+                            item.mediaMetadata.buildUpon().setTitle("★ " + station.name).build()
+                        ).build()
+                    }
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 RM_ID -> {
@@ -643,13 +650,13 @@ class RadioService : MediaLibraryService() {
                 return Futures.immediateFuture(LibraryResult.ofItem(rootItem(), null))
             }
             if (mediaId == FAVS_ID) {
-                return Futures.immediateFuture(LibraryResult.ofItem(folder(FAVS_ID, "★ Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS), null))
+                return Futures.immediateFuture(LibraryResult.ofItem(folder(FAVS_ID, "★ Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()), null))
             }
             if (mediaId == RADIOS_ID) {
                 return Futures.immediateFuture(LibraryResult.ofItem(folder(RADIOS_ID, "Radios de Chile", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS), null))
             }
             if (mediaId == ALL_RADIOS_ID) {
-                return Futures.immediateFuture(LibraryResult.ofItem(folder(ALL_RADIOS_ID, "Radios", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS), null))
+                return Futures.immediateFuture(LibraryResult.ofItem(folder(ALL_RADIOS_ID, "Radios", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()), null))
             }
             if (mediaId == RECENT_ID || mediaId == SONGS_ID || mediaId.startsWith(PL_PREFIX) || isSpotifyId(mediaId)) {
                 return Futures.immediateFuture(LibraryResult.ofItem(noticeItem("Spotify"), null))
