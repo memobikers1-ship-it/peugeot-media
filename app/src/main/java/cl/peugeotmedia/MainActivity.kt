@@ -1112,19 +1112,29 @@ class MainActivity : Activity() {
             details.playlist.thumbnailUrl?.let { loadImage(it, cover) }
             col.addView(label("PLAYLIST", 10f, rmAccent, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) })
             col.addView(label(details.playlist.title, 25f, cText, true).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER })
-            col.addView(label("Lista de reproducción  ·  \${details.playlist.uploader}  ·  \${details.tracks.size} canciones  ·  \${rmPlaylistDuration(details.tracks)}", 13f, cMuted).apply {
+            col.addView(label("Lista de reproducción  ·  ${details.playlist.uploader}  ·  ${details.tracks.size} canciones  ·  ${rmPlaylistDuration(details.tracks)}", 13f, cMuted).apply {
                 gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(dp(12), dp(8), dp(12), dp(16))
             })
+            val remoteTracks = details.tracks.map { rmTrackFromYoutube(it) }
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-            actions.addView(rmChip("▶  Reproducir", true) {
-                details.tracks.firstOrNull()?.let { rmPlay(rmTrackFromYoutube(it)) }
+            actions.addView(rmChip("＋  Guardar", false) {
+                try {
+                    remoteTracks.forEach { rmLibrary.rememberTrack(it) }
+                    rmLibrary.savePlaylist(details.playlist.title, remoteTracks.map { it.id })
+                    toast("Playlist guardada en tu biblioteca")
+                } catch (e: Exception) {
+                    toast(e.message ?: "No se pudo guardar la playlist.")
+                }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            actions.addView(rmChip("↻  Aleatorio", false) {
-                if (details.tracks.isNotEmpty()) rmPlay(rmTrackFromYoutube(details.tracks.random()))
+            actions.addView(rmChip("⤮  Aleatorio", false) {
+                val mixed = remoteTracks.shuffled()
+                mixed.firstOrNull()?.let { rmPlay(it, mixed) }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+            actions.addView(rmChip("▶  Reproducir", true) {
+                remoteTracks.firstOrNull()?.let { rmPlay(it, remoteTracks) }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
             col.addView(actions, lp(b = 16))
-            val tracks = details.tracks.map { rmTrackFromYoutube(it) }
-            tracks.forEach { track -> col.addView(rmTrackRow(track, tracks), lp(b = 8)) }
+            remoteTracks.forEach { track -> col.addView(rmTrackRow(track, remoteTracks), lp(b = 8)) }
             return
         }
 
@@ -1160,7 +1170,7 @@ class MainActivity : Activity() {
                 background = ripple(rounded(cSurface, 16, cLine)); setPadding(dp(14), dp(12), dp(14), dp(12))
                 isClickable = true
                 setOnClickListener {
-                    if (query.isNotEmpty()) { rmGenre = query; rmQuery = "\${query} music"; rmSearchType = 0 }
+                    if (query.isNotEmpty()) { rmGenre = query; rmQuery = "${query} music"; rmSearchType = 0 }
                     else { rmSection = 2; rmLibTab = if (name == "Recientes") 0 else 1 }
                     rmRefresh()
                 }
@@ -1185,7 +1195,7 @@ class MainActivity : Activity() {
             else {
                 val typedQuery = when (rmSearchType) {
                     1 -> "full album $q"
-                    2 -> "\${q} official artist music"
+                    2 -> "${q} official artist music"
                     else -> q
                 }
                 rmLoad(status, list) { rmNewPipeSearch(typedQuery) }
@@ -1212,7 +1222,7 @@ class MainActivity : Activity() {
                         playlist.thumbnailUrl?.let { loadImage(it, image) }
                         val textCol = column().apply { setPadding(dp(12), 0, 0, 0) }
                         textCol.addView(label(playlist.title, 15f, cText, true).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
-                        textCol.addView(label("\${playlist.uploader}  ·  \${playlist.streamCount} canciones", 12f, cMuted))
+                        textCol.addView(label("${playlist.uploader}  ·  ${playlist.streamCount} canciones", 12f, cMuted))
                         row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                         row.addView(label("›", 25f, cMuted))
                         list.addView(row, lp(b = 8))
@@ -1258,6 +1268,17 @@ class MainActivity : Activity() {
             col.addView(rmChip("‹  Volver", false) { rmPlaylist = null; rmRefresh() }, lp(b = 10))
             col.addView(rmSectionTitle(pl))
             val items = rmLibrary.playlistTracks(pl)
+            if (items.isNotEmpty()) {
+                val libActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+                libActions.addView(rmChip("⤮  Aleatorio", false) {
+                    val mixed = items.shuffled()
+                    rmPlay(mixed.first(), mixed)
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                libActions.addView(rmChip("▶  Reproducir", true) {
+                    rmPlay(items.first(), items)
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+                col.addView(libActions, lp(b = 14))
+            }
             if (items.isEmpty()) col.addView(label("Playlist vacía. Mantén presionada una canción para agregarla.", 12f, cMuted))
             items.forEach { col.addView(rmTrackRow(it, items), lp(b = 8)) }
             return
