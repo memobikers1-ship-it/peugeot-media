@@ -316,6 +316,19 @@ class SpotifyClient(context: Context) {
         return JSONObject(body)
     }
 
+    /** true/false if the item is in "Tus me gusta", null if Spotify did not answer (e.g. old login without library permission). */
+    fun isSaved(uri: String): Boolean? {
+        val token = accessToken() ?: return null
+        val (status, body) = request("GET", "https://api.spotify.com/v1/me/library/contains?uris=" + URLEncoder.encode(uri, "UTF-8"), token)
+        if (status !in 200..299) return null
+        return try { org.json.JSONArray(body).optBoolean(0, false) } catch (_: Exception) { null }
+    }
+
+    fun setSaved(uri: String, saved: Boolean): Int {
+        val token = accessToken() ?: return 401
+        return request(if (saved) "PUT" else "DELETE", "https://api.spotify.com/v1/me/library?uris=" + URLEncoder.encode(uri, "UTF-8"), token, "").first
+    }
+
     fun seek(positionMs: Int): Int {
         val token = accessToken() ?: return 401
         return request("PUT", "https://api.spotify.com/v1/me/player/seek?position_ms=" + positionMs.coerceAtLeast(0), token, "").first
@@ -520,6 +533,6 @@ class SpotifyClient(context: Context) {
         private const val TOKEN_URL = "https://accounts.spotify.com/api/token"
         private const val B64 = Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
         private const val SCOPES =
-            "playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state user-read-recently-played"
+            "playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state user-read-recently-played user-library-read user-library-modify"
     }
 }

@@ -97,6 +97,13 @@ class MainActivity : Activity() {
     private var spotifyPlaying = false
     private var spotifyArtist = ""
     private var spotifyImageUrl: String? = null
+    private var spotifyTrackUri = ""
+    private var spotifyArtistId = ""
+    private var spotifyArtistMain = ""
+    private var spotifyAlbumId = ""
+    private var spotifyAlbumName = ""
+    private var spotifyTrackSaved = false
+    private var npHeart: GlyphView? = null
     private var spotifyProgress = 0
     private var spotifyDuration = 0
     private var spotifyShuffle = false
@@ -1446,7 +1453,7 @@ class MainActivity : Activity() {
         headerView?.visibility = View.VISIBLE
         tabsView?.visibility = View.VISIBLE
         npCover = null; npTitle = null; npArtist = null; npContext = null; npContextName = null
-        npSeek = null; npElapsed = null; npTotal = null; npPlay = null; npShuffle = null; npRepeat = null; npRoot = null
+        npHeart = null; npSeek = null; npElapsed = null; npTotal = null; npPlay = null; npShuffle = null; npRepeat = null; npRoot = null
         updateMini()
         renderTab()
     }
@@ -1508,6 +1515,8 @@ class MainActivity : Activity() {
         npShuffle?.tint = if (spotifyShuffle) cGreen else cText
         npRepeat?.tint = if (spotifyRepeat != "off") cGreen else cText
         npRepeat?.badge = if (spotifyRepeat == "track") "1" else null
+        npHeart?.filled = spotifyTrackSaved
+        npHeart?.tint = if (spotifyTrackSaved) cGreen else cText
         npCover?.let { cover -> spotifyImageUrl?.let { url -> if (cover.tag != url) loadImage(url, cover) } }
         npUpdateProgress()
     }
@@ -1538,7 +1547,12 @@ class MainActivity : Activity() {
         topText.addView(npContext)
         topText.addView(npContextName)
         top.addView(topText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        top.addView(View(this), LinearLayout.LayoutParams(dp(44), dp(44)))
+        val more = GlyphView(this, KIND_MORE).apply {
+            tint = cText; isClickable = true; isFocusable = true
+            contentDescription = "Más opciones"
+            setOnClickListener { showNowPlayingMenu(this) }
+        }
+        top.addView(more, LinearLayout.LayoutParams(dp(44), dp(44)))
         root.addView(top, lp(b = 16))
 
         val size = resources.displayMetrics.widthPixels - dp(48)
@@ -1557,8 +1571,19 @@ class MainActivity : Activity() {
 
         npTitle = label("", 24f, cText, true).apply { setPadding(0, dp(26), 0, dp(2)); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
         npArtist = label("", 16f, cMuted).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END }
-        root.addView(npTitle)
-        root.addView(npArtist)
+        val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleCol.addView(npTitle)
+        titleCol.addView(npArtist)
+        titleRow.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val heart = GlyphView(this, KIND_HEART).apply {
+            isClickable = true; isFocusable = true
+            contentDescription = "Me gusta"
+            setOnClickListener { toggleTrackSaved() }
+        }
+        npHeart = heart
+        titleRow.addView(heart, LinearLayout.LayoutParams(dp(48), dp(48)).apply { topMargin = dp(20) })
+        root.addView(titleRow)
 
         val seek = SeekBar(this).apply {
             progressTintList = ColorStateList.valueOf(cText)
@@ -1586,6 +1611,11 @@ class MainActivity : Activity() {
         times.addView(npElapsed, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         times.addView(npTotal)
         root.addView(times)
+
+        val links = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(16), 0, 0) }
+        links.addView(npLinkButton("Ir al artista", KIND_PERSON) { goToCurrentArtist() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { rightMargin = dp(6) })
+        links.addView(npLinkButton("Ir al álbum", KIND_DISC) { goToCurrentAlbum() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { leftMargin = dp(6) })
+        root.addView(links)
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1640,6 +1670,74 @@ class MainActivity : Activity() {
         return root
     }
 
+    private fun npLinkButton(text: String, icon: Int, onClick: () -> Unit): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = ripple(rounded(Color.parseColor("#1AFFFFFF"), 25, Color.parseColor("#80FFFFFF")))
+            isClickable = true; isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        box.addView(GlyphView(this, icon).apply { tint = cText }, LinearLayout.LayoutParams(dp(26), dp(26)).apply { rightMargin = dp(8) })
+        box.addView(label(text, 15f, cText, true).apply { setSingleLine() })
+        return box
+    }
+
+    private fun goToCurrentArtist() {
+        if (spotifyArtistId.isBlank()) { toast("Espera un momento, cargando la canción…"); return }
+        val item = SpotifySearchItem(spotifyArtistId, spotifyArtistMain.ifBlank { spotifyArtist }, "", "spotify:artist:$spotifyArtistId", "artist", null)
+        closeSpotifyPlayer(); moodTitle = null; selectTab(1); openArtist(item)
+    }
+
+    private fun goToCurrentAlbum() {
+        if (spotifyAlbumId.isBlank()) { toast("Espera un momento, cargando la canción…"); return }
+        val item = SpotifySearchItem(spotifyAlbumId, spotifyAlbumName, spotifyArtistMain.ifBlank { spotifyArtist }, "spotify:album:$spotifyAlbumId", "album", spotifyImageUrl)
+        closeSpotifyPlayer(); moodTitle = null; selectTab(1); openAlbum(item)
+    }
+
+    private fun showNowPlayingMenu(anchor: View) {
+        val menu = android.widget.PopupMenu(android.view.ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault), anchor)
+        menu.menu.add(0, 1, 0, "Ir al artista")
+        menu.menu.add(0, 2, 1, "Ir al álbum")
+        menu.menu.add(0, 3, 2, if (spotifyTrackSaved) "Quitar de Me gusta" else "Guardar en Me gusta")
+        menu.menu.add(0, 4, 3, "Abrir en Spotify")
+        menu.setOnMenuItemClickListener {
+            when (it.itemId) {
+                1 -> goToCurrentArtist()
+                2 -> goToCurrentAlbum()
+                3 -> toggleTrackSaved()
+                4 -> if (spotifyTrackUri.isNotBlank()) openSpotifyUri(spotifyTrackUri) else toast("Espera un momento, cargando la canción…")
+            }
+            true
+        }
+        menu.show()
+    }
+
+    private fun checkTrackSaved() {
+        val uri = spotifyTrackUri
+        if (uri.isBlank()) return
+        Thread {
+            val saved = try { spotify.isSaved(uri) } catch (_: Exception) { null }
+            runOnUiThread { if (saved != null && uri == spotifyTrackUri) { spotifyTrackSaved = saved; npUpdate() } }
+        }.start()
+    }
+
+    private fun toggleTrackSaved() {
+        val uri = spotifyTrackUri
+        if (uri.isBlank()) { toast("Espera un momento, cargando la canción…"); return }
+        val target = !spotifyTrackSaved
+        Thread {
+            val code = try { spotify.setSaved(uri, target) } catch (_: Exception) { 0 }
+            runOnUiThread {
+                when {
+                    code in 200..299 -> { if (uri == spotifyTrackUri) spotifyTrackSaved = target; npUpdate(); toast(if (target) "Guardada en Tus me gusta" else "Quitada de Tus me gusta") }
+                    code == 401 || code == 403 -> toast("Para usar Me gusta, desconecta y vuelve a conectar Spotify en Ajustes.")
+                    else -> toast("No se pudo guardar la canción.")
+                }
+            }
+        }.start()
+    }
+
     private fun refreshSpotifyPlayback() {
         Thread {
             try {
@@ -1652,6 +1750,17 @@ class MainActivity : Activity() {
                             (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.optString("name") }.joinToString(", ")
                         }.orEmpty()
                         spotifyImageUrl = item?.optJSONObject("album")?.optJSONArray("images")?.optJSONObject(0)?.optString("url")
+                        val firstArtist = item?.optJSONArray("artists")?.optJSONObject(0)
+                        spotifyArtistId = firstArtist?.optString("id").orEmpty()
+                        spotifyArtistMain = firstArtist?.optString("name").orEmpty()
+                        spotifyAlbumId = item?.optJSONObject("album")?.optString("id").orEmpty()
+                        spotifyAlbumName = item?.optJSONObject("album")?.optString("name").orEmpty()
+                        val newUri = item?.optString("uri").orEmpty()
+                        if (newUri != spotifyTrackUri) {
+                            spotifyTrackUri = newUri
+                            spotifyTrackSaved = false
+                            checkTrackSaved()
+                        }
                         spotifyProgress = state.optInt("progress_ms", 0)
                         spotifyDuration = item?.optInt("duration_ms", 0) ?: 0
                         spotifyPlaying = state.optBoolean("is_playing", false)
@@ -2191,6 +2300,8 @@ class MainActivity : Activity() {
             set(value) { field = value; paint.color = value; invalidate() }
         var badge: String? = null
             set(value) { field = value; invalidate() }
+        var filled: Boolean = false
+            set(value) { field = value; invalidate() }
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = cText
             strokeCap = Paint.Cap.ROUND
@@ -2272,6 +2383,31 @@ class MainActivity : Activity() {
                         canvas.drawText(it, cx, cy - (paint.descent() + paint.ascent()) / 2f, paint)
                     }
                 }
+                KIND_HEART -> {
+                    val path = Path()
+                    path.moveTo(cx, cy + s * 0.28f)
+                    path.cubicTo(cx - s * 0.46f, cy - s * 0.02f, cx - s * 0.30f, cy - s * 0.40f, cx, cy - s * 0.17f)
+                    path.cubicTo(cx + s * 0.30f, cy - s * 0.40f, cx + s * 0.46f, cy - s * 0.02f, cx, cy + s * 0.28f)
+                    path.close()
+                    if (!filled) { paint.style = Paint.Style.STROKE; paint.strokeWidth = s * 0.06f }
+                    canvas.drawPath(path, paint)
+                }
+                KIND_MORE -> {
+                    for (dy in listOf(-0.2f, 0f, 0.2f)) canvas.drawCircle(cx, cy + s * dy, s * 0.055f, paint)
+                }
+                KIND_PERSON -> {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = s * 0.08f
+                    canvas.drawCircle(cx, cy - s * 0.17f, s * 0.15f, paint)
+                    canvas.drawArc(RectF(cx - s * 0.32f, cy + s * 0.08f, cx + s * 0.32f, cy + s * 0.68f), 180f, 180f, false, paint)
+                }
+                KIND_DISC -> {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = s * 0.08f
+                    canvas.drawCircle(cx, cy, s * 0.36f, paint)
+                    paint.style = Paint.Style.FILL
+                    canvas.drawCircle(cx, cy, s * 0.09f, paint)
+                }
                 KIND_DOWN -> {
                     paint.style = Paint.Style.STROKE
                     paint.strokeWidth = s * 0.07f
@@ -2291,5 +2427,9 @@ class MainActivity : Activity() {
         const val KIND_SHUFFLE = 2
         const val KIND_REPEAT = 3
         const val KIND_DOWN = 4
+        const val KIND_HEART = 5
+        const val KIND_MORE = 6
+        const val KIND_PERSON = 7
+        const val KIND_DISC = 8
     }
 }
