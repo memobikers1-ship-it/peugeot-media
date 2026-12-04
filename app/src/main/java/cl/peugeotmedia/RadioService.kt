@@ -628,6 +628,28 @@ class RadioService : MediaLibraryService() {
                 future.set(mutableListOf(spotifyPlaceholder(spotifyItem.mediaId)))
                 return future
             }
+            val roadMusicItems = mediaItems.filter { it.mediaId.startsWith("roadmusic:") }
+            if (roadMusicItems.isNotEmpty()) {
+                // RoadMusic uses the shared Media3 engine, but remains a separate catalog/source.
+                // Only direct HTTPS audio URLs from an authorized provider are accepted here.
+                try {
+                    val validated = mediaItems.map { item ->
+                        if (!item.mediaId.startsWith("roadmusic:")) {
+                            throw IllegalArgumentException("No se pueden mezclar fuentes en RoadMusic.")
+                        }
+                        val uri = item.localConfiguration?.uri
+                            ?: throw IllegalArgumentException("RoadMusic no recibió una URL de audio.")
+                        if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank()) {
+                            throw IllegalArgumentException("RoadMusic solo admite audio mediante HTTPS.")
+                        }
+                        item
+                    }
+                    future.set(validated.toMutableList())
+                } catch (e: Exception) {
+                    future.setException(e)
+                }
+                return future
+            }
             executor.execute {
                 try {
                     val first = mediaItems.firstOrNull()?.mediaId.orEmpty()
