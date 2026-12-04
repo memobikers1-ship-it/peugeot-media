@@ -796,6 +796,18 @@ class MainActivity : Activity() {
         }
 
     private fun rmHomeSection(col: LinearLayout) {
+        val styleScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val styleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("🎸 Rock" to "Rock", "🎤 Pop" to "Pop", "🌙 Chill" to "Lo-Fi", "⚡ Electrónica" to "Electronic").forEach { (title, genre) ->
+            styleRow.addView(rmChip(title, rmGenre == genre) {
+                rmGenre = genre
+                rmRefresh()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                rightMargin = dp(8)
+            })
+        }
+        styleScroll.addView(styleRow)
+        col.addView(styleScroll, lp(b = 18))
         col.addView(label("PARA TI", 10f, rmAccent, true).apply { setPadding(0, dp(8), 0, 0) })
         col.addView(rmSectionTitle("Continúa escuchando"))
         val recent = rmLibrary.recents()
@@ -823,34 +835,6 @@ class MainActivity : Activity() {
         } else {
             col.addView(label("Tus reproducciones aparecerán aquí.", 12f, cMuted))
         }
-
-        col.addView(label("DESCUBRE", 10f, rmAccent, true).apply { setPadding(0, dp(20), 0, 0) })
-        col.addView(rmSectionTitle("Explora tus estilos"))
-        val styleScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        val styleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val styles = listOf(Triple("🎸", "Rock", "Rock"), Triple("🎤", "Pop", "Pop"),
-            Triple("🌙", "Chill", "Lo-Fi"), Triple("⚡", "Electrónica", "Electronic"),
-            Triple("♥", "Mis favoritas", ""), Triple("◷", "Recientes", ""))
-        styles.forEach { (emoji, name, genre) ->
-            val selected = genre.isNotEmpty() && rmGenre == genre
-            val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = ripple(rounded(if (selected) Color.parseColor("#292344") else cSurface, 16, if (selected) rmAccent else cLine))
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                isClickable = true
-                setOnClickListener {
-                    if (genre.isNotEmpty()) { rmGenre = genre; rmSection = 0 }
-                    else { rmSection = 2; rmLibTab = if (name == "Recientes") 0 else 1 }
-                    rmRefresh()
-                }
-            }
-            tile.addView(label(emoji, 20f, cText, true))
-            tile.addView(label(name, 12f, cText, true).apply { setPadding(0, dp(7), 0, 0) })
-            styleRow.addView(tile, LinearLayout.LayoutParams(dp(132), dp(92)).apply { rightMargin = dp(9) })
-        }
-        styleScroll.addView(styleRow)
-        col.addView(styleScroll, lp(b = 8))
 
         val quick = rmLibrary.favorites().take(6)
         col.addView(label("BASADO EN TUS GUSTOS", 10f, rmAccent, true).apply { setPadding(0, dp(18), 0, 0) })
@@ -1003,30 +987,6 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
         }
         col.addView(hs, lp(b = 18))
-
-        col.addView(rmSectionTitle("Explora tus estilos"))
-        val styleScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        val styleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val styles = listOf(Triple("🎸", "Rock", "Rock"), Triple("🎤", "Pop", "Pop"),
-            Triple("🌙", "Chill", "Lo-Fi"), Triple("⚡", "Electrónica", "Electronic"),
-            Triple("♥", "Mis favoritas", ""), Triple("◷", "Recientes", ""))
-        styles.forEach { (emoji, name, query) ->
-            val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL
-                background = ripple(rounded(cSurface, 16, cLine)); setPadding(dp(14), dp(12), dp(14), dp(12))
-                isClickable = true
-                setOnClickListener {
-                    if (query.isNotEmpty()) { rmGenre = query; rmQuery = "\${query} music"; rmSearchType = 0 }
-                    else { rmSection = 2; rmLibTab = if (name == "Recientes") 0 else 1 }
-                    rmRefresh()
-                }
-            }
-            tile.addView(label(emoji, 20f, cText, true))
-            tile.addView(label(name, 12f, cText, true).apply { setPadding(0, dp(7), 0, 0) })
-            styleRow.addView(tile, LinearLayout.LayoutParams(dp(132), dp(92)).apply { rightMargin = dp(9) })
-        }
-        styleScroll.addView(styleRow)
-        col.addView(styleScroll, lp(b = 18))
 
         val list = column()
         val status = label("", 12f, cMuted)
