@@ -101,6 +101,27 @@ class MainActivity : Activity() {
     private var spotifyShuffle = false
     private var spotifyRepeat = "off"
     private val playerHandler = Handler(Looper.getMainLooper())
+    private val npHandler = Handler(Looper.getMainLooper())
+    private var headerView: View? = null
+    private var tabsView: View? = null
+    private var npOpen = false
+    private var npSeeking = false
+    private var npCover: ImageView? = null
+    private var npTitle: TextView? = null
+    private var npArtist: TextView? = null
+    private var npContext: TextView? = null
+    private var npContextName: TextView? = null
+    private var npSeek: SeekBar? = null
+    private var npElapsed: TextView? = null
+    private var npTotal: TextView? = null
+    private var npPlay: PlayPauseView? = null
+    private var npShuffle: GlyphView? = null
+    private var npRepeat: GlyphView? = null
+    private var npRoot: LinearLayout? = null
+    private var npColorUrl: String? = null
+    private var spotifyProgressAt = 0L
+    private var spotifyContextType = ""
+    private var spotifyContextName = ""
     private var playerPolling = false
     private var query = ""
     private var stationList: LinearLayout? = null
@@ -228,6 +249,7 @@ class MainActivity : Activity() {
         titles.addView(label("MEDIA", 11f, cAccent, true).apply { letterSpacing = 0.25f })
         header.addView(titles)
         root.addView(header)
+        headerView = header
 
         val tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -245,6 +267,7 @@ class MainActivity : Activity() {
         }
         tabViews.forEach { tabs.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) }) }
         root.addView(tabs)
+        tabsView = tabs
 
         body = FrameLayout(this)
         root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -365,8 +388,11 @@ class MainActivity : Activity() {
                     val code = if (want) spotify.resume() else spotify.pause()
                     runOnUiThread {
                         if (code in 200..299) {
+                            spotifyProgress = currentSpotifyProgress()
+                            spotifyProgressAt = android.os.SystemClock.elapsedRealtime()
                             spotifyPlaying = want
                             updateMini()
+                            npUpdate()
                         } else {
                             spotifyPlaying = state.optBoolean("is_playing", false)
                             updateMini()
@@ -393,7 +419,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateMini() {
-        miniBar.visibility = if (source.isEmpty()) View.GONE else View.VISIBLE
+        miniBar.visibility = if (source.isEmpty() || npOpen) View.GONE else View.VISIBLE
         if (source == "radio") {
             val c = controller
             val buffering = c != null && c.playWhenReady && c.playbackState == Player.STATE_BUFFERING
@@ -937,110 +963,226 @@ class MainActivity : Activity() {
         return scroll(col)
     }
 
-    private fun openSpotifyPlayer() {
-        body.removeAllViews()
-        val view = spotifyPlayerView()
-        view.tag = "spotify-player"
-        body.addView(view)
-        refreshSpotifyPlayback()
-        startSpotifyPolling()
+    private fun currentSpotifyProgress(): Int {
+        if (!spotifyPlaying) return spotifyProgress
+        val elapsed = (android.os.SystemClock.elapsedRealtime() - spotifyProgressAt).toInt()
+        val value = spotifyProgress + elapsed
+        return if (spotifyDuration > 0) value.coerceAtMost(spotifyDuration) else value
     }
 
-    private fun spotifyPlayerView(): View {
-        val col = column()
-        col.addView(ghostButton("‹  Volver") {
-            playerHandler.removeCallbacksAndMessages(null)
-            playerPolling = false
-            renderTab()
-        }, lp(b = 10))
+    private fun openSpotifyPlayer() {
+        npOpen = true
+        headerView?.visibility = View.GONE
+        tabsView?.visibility = View.GONE
+        miniBar.visibility = View.GONE
+        body.removeAllViews()
+        body.addView(buildNowPlaying())
+        npUpdate()
+        refreshSpotifyPlayback()
+        startSpotifyPolling()
+        startNpTicker()
+    }
+
+    private fun closeSpotifyPlayer() {
+        npOpen = false
+        npHandler.removeCallbacksAndMessages(null)
+        playerHandler.removeCallbacksAndMessages(null)
+        playerPolling = false
+        headerView?.visibility = View.VISIBLE
+        tabsView?.visibility = View.VISIBLE
+        npCover = null; npTitle = null; npArtist = null; npContext = null; npContextName = null
+        npSeek = null; npElapsed = null; npTotal = null; npPlay = null; npShuffle = null; npRepeat = null; npRoot = null
+        updateMini()
+        renderTab()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (npOpen) closeSpotifyPlayer() else super.onBackPressed()
+    }
+
+    private fun startNpTicker() {
+        npHandler.removeCallbacksAndMessages(null)
+        val tick = object : Runnable {
+            override fun run() {
+                if (!npOpen) return
+                npUpdateProgress()
+                npApplyBackground()
+                npHandler.postDelayed(this, 1000)
+            }
+        }
+        npHandler.post(tick)
+    }
+
+    private fun npUpdateProgress() {
+        val seek = npSeek ?: return
+        val progress = currentSpotifyProgress()
+        if (!npSeeking) {
+            seek.max = maxOf(spotifyDuration, 1)
+            seek.progress = progress.coerceIn(0, seek.max)
+            npElapsed?.text = formatTime(progress)
+        }
+        npTotal?.text = formatTime(spotifyDuration)
+    }
+
+    /** Tints the screen with the average colour of the cover, like Spotify does. */
+    private fun npApplyBackground() {
+        val url = spotifyImageUrl ?: return
+        if (url == npColorUrl) return
+        val bitmap = images.get(url) ?: return
+        npColorUrl = url
+        val pixel = Bitmap.createScaledBitmap(bitmap, 1, 1, true).getPixel(0, 0)
+        val tint = Color.rgb((Color.red(pixel) * 0.55f).toInt(), (Color.green(pixel) * 0.55f).toInt(), (Color.blue(pixel) * 0.55f).toInt())
+        npRoot?.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(tint, cBg))
+    }
+
+    private fun npUpdate() {
+        if (!npOpen) return
+        npTitle?.text = spotifyTitle.ifBlank { "Reproduciendo" }
+        npArtist?.text = spotifyArtist.ifBlank { "Spotify" }
+        val typeName = when (spotifyContextType) {
+            "album" -> "Álbum"
+            "playlist" -> "Playlist"
+            "artist" -> "Artista"
+            else -> ""
+        }
+        npContext?.text = if (typeName.isNotEmpty()) "Reproduciendo desde $typeName" else "Reproduciendo"
+        npContextName?.text = spotifyContextName
+        npContextName?.visibility = if (spotifyContextName.isBlank()) View.GONE else View.VISIBLE
+        npPlay?.playing = spotifyPlaying
+        npShuffle?.tint = if (spotifyShuffle) cGreen else cText
+        npRepeat?.tint = if (spotifyRepeat != "off") cGreen else cText
+        npRepeat?.badge = if (spotifyRepeat == "track") "1" else null
+        npCover?.let { cover -> spotifyImageUrl?.let { url -> if (cover.tag != url) loadImage(url, cover) } }
+        npUpdateProgress()
+    }
+
+    private fun buildNowPlaying(): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(12), dp(24), dp(16))
+            setBackgroundColor(cBg)
+        }
+        npRoot = root
+        npColorUrl = null
+
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val back = GlyphView(this, KIND_DOWN).apply {
+            tint = cText
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { closeSpotifyPlayer() }
+        }
+        top.addView(back, LinearLayout.LayoutParams(dp(44), dp(44)))
+        val topText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+        npContext = label("Reproduciendo", 12f, cMuted).apply { gravity = Gravity.CENTER }
+        npContextName = label("", 14f, cText, true).apply { gravity = Gravity.CENTER; setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END }
+        topText.addView(npContext)
+        topText.addView(npContextName)
+        top.addView(topText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(View(this), LinearLayout.LayoutParams(dp(44), dp(44)))
+        root.addView(top, lp(b = 16))
+
+        val size = resources.displayMetrics.widthPixels - dp(48)
         val cover = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setBackgroundColor(cSurface2)
-        }
-        col.addView(cover, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(290)))
-        spotifyImageUrl?.let { loadImage(it, cover) }
-        col.addView(label(spotifyTitle.ifBlank { "Reproduciendo" }, 23f, cText, true).apply {
-            setPadding(0, dp(18), 0, dp(4))
-            maxLines = 2
-        })
-        col.addView(label(spotifyArtist.ifBlank { "Spotify" }, 15f, cMuted).apply {
-            setPadding(0, 0, 0, dp(16))
-        })
-        val progress = SeekBar(this).apply {
-            max = maxOf(spotifyDuration, 1)
-            this.progress = spotifyProgress.coerceIn(0, max)
-            progressTintList = ColorStateList.valueOf(cGreen)
-            thumbTintList = ColorStateList.valueOf(cGreen)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {}
-                override fun onStartTrackingTouch(seekBar: SeekBar?) {
-                    playerHandler.removeCallbacksAndMessages(null)
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat())
                 }
+            }
+        }
+        npCover = cover
+        root.addView(cover, LinearLayout.LayoutParams(size, size).apply { gravity = Gravity.CENTER_HORIZONTAL })
+
+        npTitle = label("", 24f, cText, true).apply { setPadding(0, dp(26), 0, dp(2)); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+        npArtist = label("", 16f, cMuted).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END }
+        root.addView(npTitle)
+        root.addView(npArtist)
+
+        val seek = SeekBar(this).apply {
+            progressTintList = ColorStateList.valueOf(cText)
+            thumbTintList = ColorStateList.valueOf(cText)
+            setPadding(0, dp(14), 0, dp(4))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (fromUser) npElapsed?.text = formatTime(value)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) { npSeeking = true }
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                    val value = seekBar?.progress ?: return
+                    val value = seekBar?.progress ?: 0
+                    npSeeking = false
+                    spotifyProgress = value
+                    spotifyProgressAt = android.os.SystemClock.elapsedRealtime()
                     Thread { spotify.seek(value) }.start()
-                    startSpotifyPolling()
                 }
             })
         }
-        col.addView(progress)
+        npSeek = seek
+        root.addView(seek, lp(t = 6))
         val times = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        times.addView(label(formatTime(spotifyProgress), 12f, cMuted), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        times.addView(label(formatTime(spotifyDuration), 12f, cMuted))
-        col.addView(times)
+        npElapsed = label("0:00", 12f, cMuted)
+        npTotal = label("0:00", 12f, cMuted)
+        times.addView(npElapsed, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        times.addView(npTotal)
+        root.addView(times)
+
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(22), 0, dp(18))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(22), 0, dp(10))
         }
-        controls.addView(ghostButton("⏮") { skipSpotify(false) }, LinearLayout.LayoutParams(0, dp(58), 1f))
-        controls.addView(button(if (spotifyPlaying) "Ⅱ" else "▶") { togglePlay() }.apply {
-            textSize = 24f
-        }, LinearLayout.LayoutParams(0, dp(58), 1.3f).apply {
-            setMargins(dp(8), 0, dp(8), 0)
-        })
-        controls.addView(ghostButton("⏭") { skipSpotify(true) }, LinearLayout.LayoutParams(0, dp(58), 1f))
-        col.addView(controls)
-        val modes = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        modes.addView(ghostButton(if (spotifyShuffle) "Aleatorio ✓" else "Aleatorio") {
-            Thread {
-                val code = spotify.setShuffle(!spotifyShuffle)
-                runOnUiThread {
-                    if (code in 200..299) {
-                        spotifyShuffle = !spotifyShuffle
-                        openSpotifyPlayer()
-                    } else toast("No se pudo cambiar aleatorio.")
-                }
-            }.start()
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        modes.addView(ghostButton("Repetir: " + when (spotifyRepeat) {
-            "track" -> "canción"
-            "context" -> "todo"
-            else -> "no"
-        }) {
-            val next = when (spotifyRepeat) {
-                "off" -> "context"
-                "context" -> "track"
-                else -> "off"
+        val shuffle = GlyphView(this, KIND_SHUFFLE).apply {
+            isClickable = true; isFocusable = true
+            setOnClickListener {
+                Thread {
+                    val code = spotify.setShuffle(!spotifyShuffle)
+                    runOnUiThread {
+                        if (code in 200..299) { spotifyShuffle = !spotifyShuffle; npUpdate() } else toast("No se pudo cambiar aleatorio.")
+                    }
+                }.start()
             }
-            Thread {
-                val code = spotify.setRepeat(next)
-                runOnUiThread {
-                    if (code in 200..299) {
-                        spotifyRepeat = next
-                        openSpotifyPlayer()
-                    } else toast("No se pudo cambiar repetición.")
-                }
-            }.start()
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        col.addView(modes)
-        col.addView(label("El audio lo entrega Spotify; puedes controlarlo desde esta pantalla.", 12f, cMuted).apply {
-            setPadding(0, dp(18), 0, 0)
-        })
-        return scroll(col)
+        }
+        val prev = GlyphView(this, KIND_PREV).apply {
+            tint = cText; isClickable = true; isFocusable = true
+            setOnClickListener { skipSpotify(false) }
+        }
+        val play = PlayPauseView(this).apply {
+            setColors(Color.WHITE, Color.BLACK)
+            isClickable = true; isFocusable = true
+            setOnClickListener { togglePlay() }
+        }
+        npPlay = play
+        val next = GlyphView(this, KIND_NEXT).apply {
+            tint = cText; isClickable = true; isFocusable = true
+            setOnClickListener { skipSpotify(true) }
+        }
+        val repeat = GlyphView(this, KIND_REPEAT).apply {
+            isClickable = true; isFocusable = true
+            setOnClickListener {
+                val nextMode = when (spotifyRepeat) { "off" -> "context"; "context" -> "track"; else -> "off" }
+                Thread {
+                    val code = spotify.setRepeat(nextMode)
+                    runOnUiThread {
+                        if (code in 200..299) { spotifyRepeat = nextMode; npUpdate() } else toast("No se pudo cambiar repetición.")
+                    }
+                }.start()
+            }
+        }
+        npShuffle = shuffle
+        npRepeat = repeat
+        controls.addView(shuffle, LinearLayout.LayoutParams(0, dp(48), 1f))
+        controls.addView(prev, LinearLayout.LayoutParams(0, dp(52), 1f))
+        controls.addView(play, LinearLayout.LayoutParams(dp(76), dp(76)).apply { setMargins(dp(6), 0, dp(6), 0) })
+        controls.addView(next, LinearLayout.LayoutParams(0, dp(52), 1f))
+        controls.addView(repeat, LinearLayout.LayoutParams(0, dp(48), 1f))
+        root.addView(controls)
+        return root
     }
 
     private fun refreshSpotifyPlayback() {
@@ -1060,14 +1202,16 @@ class MainActivity : Activity() {
                         spotifyPlaying = state.optBoolean("is_playing", false)
                         spotifyShuffle = state.optBoolean("shuffle_state", false)
                         spotifyRepeat = state.optString("repeat_state", "off")
-                        updateMini()
-                        val current = if (body.childCount > 0) body.getChildAt(0) else null
-                        if (current?.tag == "spotify-player") {
-                            body.removeAllViews()
-                            val view = spotifyPlayerView()
-                            view.tag = "spotify-player"
-                            body.addView(view)
+                        spotifyProgressAt = android.os.SystemClock.elapsedRealtime()
+                        val context = state.optJSONObject("context")
+                        spotifyContextType = context?.optString("type").orEmpty()
+                        spotifyContextName = when (spotifyContextType) {
+                            "album" -> item?.optJSONObject("album")?.optString("name").orEmpty()
+                            "playlist" -> playlists?.firstOrNull { it.uri == context?.optString("uri") }?.name.orEmpty()
+                            else -> ""
                         }
+                        if (source == "spotify" && !npOpen) updateMini()
+                        npUpdate()
                     }
                 }
             } catch (_: Exception) {}
@@ -1097,6 +1241,7 @@ class MainActivity : Activity() {
             val code = if (next) spotify.next() else spotify.previous()
             runOnUiThread {
                 if (code !in 200..299) toast("No se pudo cambiar de canción (código $code).")
+                else playerHandler.postDelayed({ refreshSpotifyPlayback() }, 900)
             }
         }.start()
     }
@@ -1555,6 +1700,12 @@ class MainActivity : Activity() {
         private val circle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cAccent }
         private val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cOnAccent }
 
+        fun setColors(circleColor: Int, glyphColor: Int) {
+            circle.color = circleColor
+            glyph.color = glyphColor
+            invalidate()
+        }
+
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat()
             val h = height.toFloat()
@@ -1575,5 +1726,113 @@ class MainActivity : Activity() {
                 canvas.drawPath(path, glyph)
             }
         }
+    }
+
+    /** Simple drawn icons for the full-screen player: previous, next, shuffle, repeat and a down chevron. */
+    private inner class GlyphView(context: Context, private val kind: Int) : View(context) {
+        var tint: Int = cText
+            set(value) { field = value; paint.color = value; invalidate() }
+        var badge: String? = null
+            set(value) { field = value; invalidate() }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = cText
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val s = minOf(w, h)
+            val cx = w / 2
+            val cy = h / 2
+            paint.style = Paint.Style.FILL
+            when (kind) {
+                KIND_PREV -> {
+                    canvas.drawRoundRect(RectF(cx - s * 0.30f, cy - s * 0.26f, cx - s * 0.22f, cy + s * 0.26f), 3f, 3f, paint)
+                    val path = Path()
+                    path.moveTo(cx + s * 0.28f, cy - s * 0.28f)
+                    path.lineTo(cx - s * 0.16f, cy)
+                    path.lineTo(cx + s * 0.28f, cy + s * 0.28f)
+                    path.close()
+                    canvas.drawPath(path, paint)
+                }
+                KIND_NEXT -> {
+                    canvas.drawRoundRect(RectF(cx + s * 0.22f, cy - s * 0.26f, cx + s * 0.30f, cy + s * 0.26f), 3f, 3f, paint)
+                    val path = Path()
+                    path.moveTo(cx - s * 0.28f, cy - s * 0.28f)
+                    path.lineTo(cx + s * 0.16f, cy)
+                    path.lineTo(cx - s * 0.28f, cy + s * 0.28f)
+                    path.close()
+                    canvas.drawPath(path, paint)
+                }
+                KIND_SHUFFLE -> {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = s * 0.07f
+                    val l = cx - s * 0.34f
+                    val r = cx + s * 0.26f
+                    val top = cy - s * 0.2f
+                    val bottom = cy + s * 0.2f
+                    val a = Path()
+                    a.moveTo(l, top); a.lineTo(cx - s * 0.08f, top); a.lineTo(cx + s * 0.08f, bottom); a.lineTo(r, bottom)
+                    canvas.drawPath(a, paint)
+                    val b = Path()
+                    b.moveTo(l, bottom)
+                    b.lineTo(cx - s * 0.08f, bottom); b.lineTo(cx + s * 0.08f, top); b.lineTo(r, top)
+                    canvas.drawPath(b, paint)
+                    paint.style = Paint.Style.FILL
+                    for (y in listOf(top, bottom)) {
+                        val head = Path()
+                        head.moveTo(r + s * 0.12f, y)
+                        head.lineTo(r - s * 0.02f, y - s * 0.09f)
+                        head.lineTo(r - s * 0.02f, y + s * 0.09f)
+                        head.close()
+                        canvas.drawPath(head, paint)
+                    }
+                }
+                KIND_REPEAT -> {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = s * 0.07f
+                    val rect = RectF(cx - s * 0.32f, cy - s * 0.18f, cx + s * 0.32f, cy + s * 0.18f)
+                    canvas.drawRoundRect(rect, s * 0.12f, s * 0.12f, paint)
+                    paint.style = Paint.Style.FILL
+                    val top = Path()
+                    top.moveTo(cx + s * 0.12f, cy - s * 0.18f - s * 0.1f)
+                    top.lineTo(cx + s * 0.12f, cy - s * 0.18f + s * 0.1f)
+                    top.lineTo(cx + s * 0.26f, cy - s * 0.18f)
+                    top.close()
+                    canvas.drawPath(top, paint)
+                    val bottom = Path()
+                    bottom.moveTo(cx - s * 0.12f, cy + s * 0.18f - s * 0.1f)
+                    bottom.lineTo(cx - s * 0.12f, cy + s * 0.18f + s * 0.1f)
+                    bottom.lineTo(cx - s * 0.26f, cy + s * 0.18f)
+                    bottom.close()
+                    canvas.drawPath(bottom, paint)
+                    badge?.let {
+                        paint.textSize = s * 0.24f
+                        paint.textAlign = Paint.Align.CENTER
+                        paint.typeface = Typeface.DEFAULT_BOLD
+                        canvas.drawText(it, cx, cy - (paint.descent() + paint.ascent()) / 2f, paint)
+                    }
+                }
+                KIND_DOWN -> {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = s * 0.07f
+                    val path = Path()
+                    path.moveTo(cx - s * 0.2f, cy - s * 0.08f)
+                    path.lineTo(cx, cy + s * 0.12f)
+                    path.lineTo(cx + s * 0.2f, cy - s * 0.08f)
+                    canvas.drawPath(path, paint)
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val KIND_PREV = 0
+        const val KIND_NEXT = 1
+        const val KIND_SHUFFLE = 2
+        const val KIND_REPEAT = 3
+        const val KIND_DOWN = 4
     }
 }
