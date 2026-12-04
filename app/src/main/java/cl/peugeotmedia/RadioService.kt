@@ -511,7 +511,6 @@ class RadioService : MediaLibraryService() {
             when (parentId) {
                 ROOT_ID -> {
                     val items = listOf(
-                        folder(FAVS_ID, "Radios favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()),
                         folder(ALL_RADIOS_ID, "Radios", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()),
                         folder(RM_ID, "RoadMusic", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
                         folder(SPOTIFY_ID, "Spotify", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
@@ -539,13 +538,17 @@ class RadioService : MediaLibraryService() {
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 ALL_RADIOS_ID -> {
+                    // Favourites first (next/previous stay inside them), then the rest of the stations.
                     val favoriteIds = Favorites.all(this@RadioService)
-                    val items = Stations.all.map { station ->
+                    val favoriteRows = Stations.all.filter { it.id in favoriteIds }.map { station ->
                         val item = stationItem(station)
-                        if (station.id !in favoriteIds) item else item.buildUpon().setMediaMetadata(
-                            item.mediaMetadata.buildUpon().setTitle("★ " + station.name).build()
-                        ).build()
+                        item.buildUpon()
+                            .setMediaId(FAV_PREFIX + station.id)
+                            .setMediaMetadata(item.mediaMetadata.buildUpon().setTitle("★ " + station.name).build())
+                            .build()
                     }
+                    val otherRows = Stations.all.filter { it.id !in favoriteIds }.map { stationItem(it) }
+                    val items = favoriteRows + otherRows
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 RM_ID -> {
