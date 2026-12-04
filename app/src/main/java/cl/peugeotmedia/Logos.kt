@@ -38,7 +38,7 @@ object Logos {
 
     private fun dir(context: Context): File = File(context.filesDir, "logos").apply { mkdirs() }
 
-    private fun file(context: Context, station: Station): File = File(dir(context), station.id + ".png")
+    private fun file(context: Context, station: Station): File = File(dir(context), station.id + "_v2.png")
 
     fun cached(context: Context, station: Station): ByteArray? {
         val f = file(context, station)
@@ -74,7 +74,7 @@ object Logos {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             paint.color = 0xFFFFFFFF.toInt()
             canvas.drawRoundRect(RectF(0f, 0f, SIZE.toFloat(), SIZE.toFloat()), 40f, 40f, paint)
-            val box = SIZE * 0.84f
+            val box = SIZE * 0.56f
             val scale = minOf(box / source.width, box / source.height)
             val w = source.width * scale
             val h = source.height * scale
