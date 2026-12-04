@@ -39,14 +39,22 @@ object StationRepository {
     private fun refresh(context: Context, station: Station): List<String> {
         val prefs = context.getSharedPreferences("radio_cache", Context.MODE_PRIVATE)
         val found = fetch(station)
-        if (found.isNotEmpty()) {
+        if (found.urls.isNotEmpty()) {
             prefs.edit()
-                .putString(station.id, JSONArray(found).toString())
+                .putString(station.id, JSONArray(found.urls).toString())
+                .putString(station.id + "_icon", found.icon)
                 .putLong(station.id + "_ts", System.currentTimeMillis())
                 .apply()
         }
-        return found
+        return found.urls
     }
+
+    /** Logo address of a station, when the radio directory has one. */
+    fun icon(context: Context, station: Station): String? =
+        context.getSharedPreferences("radio_cache", Context.MODE_PRIVATE)
+            .getString(station.id + "_icon", null)?.takeIf { it.startsWith("http") }
+
+    private class Found(val urls: List<String>, val icon: String)
 
     private fun refreshAsync(context: Context, station: Station) {
         if (!inFlight.add(station.id)) return
@@ -59,7 +67,7 @@ object StationRepository {
     fun prefetch(context: Context) {
         val prefs = context.getSharedPreferences("radio_cache", Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        val pending = Stations.all.filter { now - prefs.getLong(it.id + "_ts", 0L) >= TTL_MS }
+        val pending = Stations.all.filter { now - prefs.getLong(it.id + "_ts", 0L) >= TTL_MS || !prefs.contains(it.id + "_icon") }
         if (pending.isEmpty()) return
         val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
         pending.forEach { station -> pool.execute { try { refresh(context, station) } catch (_: Exception) { } } }
@@ -74,15 +82,15 @@ object StationRepository {
         return (0 until array.length()).map { array.getString(it) }
     }
 
-    private fun fetch(station: Station): List<String> {
+    private fun fetch(station: Station): Found {
         for (q in station.queries) {
-            val urls = query(q)
-            if (urls.isNotEmpty()) return urls
+            val found = query(q)
+            if (found.urls.isNotEmpty()) return found
         }
-        return emptyList()
+        return Found(emptyList(), "")
     }
 
-    private fun query(name: String): List<String> {
+    private fun query(name: String): Found {
         val path = "/json/stations/search?name=" + URLEncoder.encode(name, "UTF-8") +
             "&countrycode=CL&hidebroken=true&order=votes&reverse=true&limit=10"
         val wanted = normalize(name)
@@ -96,18 +104,20 @@ object StationRepository {
                 connection.disconnect()
                 val array = JSONArray(body)
                 val out = ArrayList<String>()
+                var icon = ""
                 for (i in 0 until array.length()) {
                     val item = array.getJSONObject(i)
                     if (!normalize(item.optString("name")).contains(wanted)) continue
                     if (item.optInt("lastcheckok", 1) != 1) continue
                     val url = item.optString("url_resolved").ifEmpty { item.optString("url") }
                     if (url.isNotEmpty()) out.add(url)
+                    if (icon.isEmpty()) icon = item.optString("favicon")
                     if (out.size >= 4) break
                 }
-                return out
+                return Found(out, icon)
             } catch (_: Exception) {
             }
         }
-        return emptyList()
+        return Found(emptyList(), "")
     }
 }

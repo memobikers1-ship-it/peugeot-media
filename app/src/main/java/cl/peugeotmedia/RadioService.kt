@@ -77,6 +77,7 @@ class RadioService : MediaLibraryService() {
         })
         val player = RemotePlayer(exo)
         remotePlayer = player
+        executor.execute { try { StationRepository.prefetch(this); Logos.prefetchAll(this) } catch (_: Exception) { } }
         librarySession = MediaLibrarySession.Builder(this, player, LibraryCallback()).build()
     }
 
@@ -262,7 +263,7 @@ class RadioService : MediaLibraryService() {
     private val artCache = ConcurrentHashMap<String, ByteArray>()
 
     /** Square badge with the station initials, so the grid in Android Auto has a picture per radio. */
-    private fun stationArt(station: Station): ByteArray = artCache.getOrPut(station.id) {
+    private fun stationArt(station: Station): ByteArray = Logos.cached(this, station) ?: artCache.getOrPut(station.id) {
         val size = 256
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -461,6 +462,7 @@ class RadioService : MediaLibraryService() {
                 ROOT_ID -> {
                     val items = listOf(
                         folder(RADIOS_ID, "Radios de Chile", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS),
+                        folder(FAVS_ID, "Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS),
                         folder(SPOTIFY_ID, "Spotify", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
                     )
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
@@ -494,6 +496,12 @@ class RadioService : MediaLibraryService() {
                         future.set(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                     }
                     return future
+                }
+                FAVS_ID -> {
+                    val favorites = Favorites.all(this@RadioService)
+                    val items = Stations.all.filter { it.id in favorites }.map { stationItem(it) }
+                        .ifEmpty { listOf(noticeItem("Marca radios con ★ en la app del teléfono")) }
+                    return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 RECENT_ID, SONGS_ID -> {
                     val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
@@ -538,6 +546,9 @@ class RadioService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<MediaItem>> {
             if (mediaId == ROOT_ID) {
                 return Futures.immediateFuture(LibraryResult.ofItem(rootItem(), null))
+            }
+            if (mediaId == FAVS_ID) {
+                return Futures.immediateFuture(LibraryResult.ofItem(folder(FAVS_ID, "Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS), null))
             }
             if (mediaId == RADIOS_ID) {
                 return Futures.immediateFuture(LibraryResult.ofItem(folder(RADIOS_ID, "Radios de Chile", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS), null))
@@ -594,6 +605,7 @@ class RadioService : MediaLibraryService() {
     private companion object {
         const val ROOT_ID = "root"
         const val RADIOS_ID = "radios"
+        const val FAVS_ID = "favs"
         const val SPOTIFY_ID = "spotify"
         const val RECENT_ID = "sprecent"
         const val SONGS_ID = "spsongs"

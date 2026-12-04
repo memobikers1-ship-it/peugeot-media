@@ -84,6 +84,7 @@ class MainActivity : Activity() {
     private lateinit var tabViews: List<TextView>
     private lateinit var miniBar: LinearLayout
     private lateinit var miniBadge: TextView
+    private lateinit var miniLogo: ImageView
     private lateinit var miniTitle: TextView
     private lateinit var miniSub: TextView
     private lateinit var miniButton: PlayPauseView
@@ -280,7 +281,20 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         miniBadge = label("", 14f, Color.WHITE, true).apply { gravity = Gravity.CENTER }
-        miniBar.addView(miniBadge, LinearLayout.LayoutParams(dp(44), dp(44)))
+        miniLogo = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
+                }
+            }
+            visibility = View.GONE
+        }
+        val miniBadgeBox = FrameLayout(this)
+        miniBadgeBox.addView(miniBadge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        miniBadgeBox.addView(miniLogo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        miniBar.addView(miniBadgeBox, LinearLayout.LayoutParams(dp(44), dp(44)))
         val miniText = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, dp(8), 0)
@@ -304,7 +318,13 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
 
         connectController()
-        Thread { try { StationRepository.prefetch(applicationContext) } catch (_: Exception) { } }.start()
+        Thread {
+            try {
+                StationRepository.prefetch(applicationContext)
+                Logos.prefetchAll(applicationContext)
+                runOnUiThread { refreshRadioList(); if (source.isNotEmpty()) updateMini() }
+            } catch (_: Exception) { }
+        }.start()
         selectTab(0)
         handleIntent(intent)
         checkForUpdate(false)
@@ -434,6 +454,8 @@ class MainActivity : Activity() {
             }
             miniBadge.text = Stations.byId(currentRadioId)?.initials ?: ""
             miniBadge.background = rounded(badgeColor(currentRadioId), 12)
+            val playing = Stations.byId(currentRadioId)
+            if (playing != null) loadLogo(playing, miniLogo) else miniLogo.visibility = View.GONE
             miniButton.playing = playing || buffering
         } else if (source == "spotify") {
             miniTitle.text = spotifyTitle
@@ -441,6 +463,9 @@ class MainActivity : Activity() {
             miniBadge.text = "♪"
             miniBadge.setTextColor(cGreen)
             miniBadge.background = rounded(Color.parseColor("#14301F"), 12)
+            val cover = spotifyImageUrl
+            if (cover.isNullOrEmpty()) miniLogo.visibility = View.GONE
+            else { miniLogo.visibility = View.VISIBLE; loadImage(cover, miniLogo) }
             miniButton.playing = spotifyPlaying
         }
     }
@@ -514,7 +539,38 @@ class MainActivity : Activity() {
             box.addView(label("No hay radios con ese nombre.", 14f, cMuted).apply { setPadding(0, dp(16), 0, 0) })
             return
         }
+        val favorites = Favorites.all(this)
+        val favoriteStations = if (q.isEmpty()) list.filter { it.id in favorites } else emptyList()
+        if (favoriteStations.isNotEmpty()) {
+            box.addView(label("Favoritas", 14f, cAccent, true).apply { setPadding(0, dp(4), 0, dp(8)) })
+            favoriteStations.forEach { box.addView(stationRow(it), lp(b = 8)) }
+            box.addView(label("Todas las radios", 14f, cMuted, true).apply { setPadding(0, dp(10), 0, dp(8)) })
+        }
         list.forEach { box.addView(stationRow(it), lp(b = 8)) }
+    }
+
+    /** Shows the saved logo of a station in [view]; stays hidden when there is none yet. */
+    private fun loadLogo(station: Station, view: ImageView) {
+        val key = "logo:" + station.id
+        view.tag = key
+        val cached = images.get(key)
+        if (cached != null) {
+            view.setImageBitmap(cached)
+            view.visibility = View.VISIBLE
+            return
+        }
+        view.visibility = View.GONE
+        imagePool.execute {
+            val bytes = Logos.cached(applicationContext, station) ?: return@execute
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@execute
+            images.put(key, bitmap)
+            runOnUiThread {
+                if (view.tag == key) {
+                    view.setImageBitmap(bitmap)
+                    view.visibility = View.VISIBLE
+                }
+            }
+        }
     }
 
     private fun stationRow(s: Station): View {
@@ -533,7 +589,21 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = rounded(badgeColor(s.id), 12)
         }
-        row.addView(badge, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val logo = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
+                }
+            }
+            visibility = View.GONE
+        }
+        val badgeBox = FrameLayout(this)
+        badgeBox.addView(badge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        badgeBox.addView(logo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        row.addView(badgeBox, LinearLayout.LayoutParams(dp(46), dp(46)))
+        loadLogo(s, logo)
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, dp(8), 0)
@@ -541,10 +611,19 @@ class MainActivity : Activity() {
         info.addView(label(s.name, 16f, cText, true))
         info.addView(label(s.detail, 12f, cMuted))
         row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(
-            if (live) label("● EN VIVO", 11f, cAccent, true) else label("›", 22f, cMuted),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        )
+        if (live) row.addView(label("● EN VIVO", 11f, cAccent, true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val favorite = Favorites.isFavorite(this, s.id)
+        val star = label(if (favorite) "★" else "☆", 24f, if (favorite) cAccent else cMuted, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(6), dp(4), dp(6))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                Favorites.toggle(this@MainActivity, s.id)
+                refreshRadioList()
+            }
+        }
+        row.addView(star, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         return row
     }
 

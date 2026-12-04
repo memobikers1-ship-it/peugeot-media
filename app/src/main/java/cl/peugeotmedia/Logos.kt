@@ -1,0 +1,94 @@
+package cl.peugeotmedia
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** Favourite radios, saved on the phone and shared by the app and the car screen. */
+object Favorites {
+    private const val KEY = "ids"
+
+    fun all(context: Context): Set<String> =
+        context.getSharedPreferences("favorites", Context.MODE_PRIVATE).getStringSet(KEY, emptySet()) ?: emptySet()
+
+    fun isFavorite(context: Context, id: String): Boolean = id in all(context)
+
+    /** Returns true when the station is a favourite after the change. */
+    fun toggle(context: Context, id: String): Boolean {
+        val prefs = context.getSharedPreferences("favorites", Context.MODE_PRIVATE)
+        val next = HashSet(all(context))
+        val now = if (next.contains(id)) { next.remove(id); false } else { next.add(id); true }
+        prefs.edit().putStringSet(KEY, next).apply()
+        return now
+    }
+}
+
+/** Station logos: downloaded once from the radio directory, squared and stored as small PNG files. */
+object Logos {
+    private const val SIZE = 256
+
+    private fun dir(context: Context): File = File(context.filesDir, "logos").apply { mkdirs() }
+
+    private fun file(context: Context, station: Station): File = File(dir(context), station.id + ".png")
+
+    fun cached(context: Context, station: Station): ByteArray? {
+        val f = file(context, station)
+        return if (f.exists() && f.length() > 0) f.readBytes() else null
+    }
+
+    fun ensure(context: Context, station: Station) {
+        if (file(context, station).exists()) return
+        val url = StationRepository.icon(context, station) ?: return
+        try {
+            val connection = URL(url).openConnection() as HttpURLConnection
+            connection.connectTimeout = 4000
+            connection.readTimeout = 6000
+            connection.setRequestProperty("User-Agent", "OnTheRoadMedia")
+            connection.instanceFollowRedirects = true
+            val bytes = connection.inputStream.use { it.readBytes() }
+            connection.disconnect()
+            if (bytes.isEmpty() || bytes.size > 3_000_000) return
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= SIZE) sample *= 2
+            val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                ?: return
+            val out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            paint.color = 0xFF1B1F26.toInt()
+            canvas.drawRoundRect(RectF(0f, 0f, SIZE.toFloat(), SIZE.toFloat()), 40f, 40f, paint)
+            val box = SIZE * 0.84f
+            val scale = minOf(box / source.width, box / source.height)
+            val w = source.width * scale
+            val h = source.height * scale
+            val dst = RectF((SIZE - w) / 2, (SIZE - h) / 2, (SIZE + w) / 2, (SIZE + h) / 2)
+            paint.isFilterBitmap = true
+            canvas.drawBitmap(source, null, dst, paint)
+            val png = ByteArrayOutputStream()
+            out.compress(Bitmap.CompressFormat.PNG, 100, png)
+            file(context, station).writeBytes(png.toByteArray())
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Downloads every missing logo, four at a time. Blocking. */
+    fun prefetchAll(context: Context) {
+        val pending = Stations.all.filter { !file(context, it).exists() && StationRepository.icon(context, it) != null }
+        if (pending.isEmpty()) return
+        val pool = Executors.newFixedThreadPool(4)
+        pending.forEach { station -> pool.execute { ensure(context, station) } }
+        pool.shutdown()
+        pool.awaitTermination(90, TimeUnit.SECONDS)
+    }
+}
