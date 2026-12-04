@@ -691,21 +691,54 @@ class MainActivity : Activity() {
             return scroll(col)
         }
 
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val greeting = when { hour < 6 -> "Buenas noches"; hour < 13 -> "Buenos días"; hour < 20 -> "Buenas tardes"; else -> "Buenas noches" }
         val head = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        head.addView(label("Tus playlists", 22f, cText, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(label(greeting, 28f, cText, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         head.addView(label("Actualizar", 13f, cGreen, true).apply {
             setPadding(dp(8), dp(8), dp(8), dp(8))
             isClickable = true
             setOnClickListener {
                 playlists = null
                 playlistsError = null
+                recentMedia = null
+                recentTracks = null
                 renderTab()
             }
         })
         col.addView(head, lp(b = 12))
+
+        val moodScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val moodLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        listOf(
+            Triple("🕰  Nostalgia", intArrayOf(Color.parseColor("#F59E0B"), Color.parseColor("#EA4C89")), "nostalgia 80s 90s"),
+            Triple("⚡  Rock", intArrayOf(Color.parseColor("#6B7280"), Color.parseColor("#E11D48")), "rock clásico"),
+            Triple("🚗  Para el auto", intArrayOf(Color.parseColor("#0EA5E9"), Color.parseColor("#2563EB")), "road trip"),
+            Triple("🌙  Para dormir", intArrayOf(Color.parseColor("#1E3A8A"), Color.parseColor("#7C3AED")), "música para dormir"),
+            Triple("🎉  Pop", intArrayOf(Color.parseColor("#EC4899"), Color.parseColor("#A855F7")), "pop hits")
+        ).forEach { (title, colors, query) ->
+            val chip = TextView(this).apply {
+                text = title
+                textSize = 15f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(dp(18), dp(13), dp(18), dp(13))
+                background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors).apply { cornerRadius = dp(26).toFloat() }
+                isClickable = true
+                setOnClickListener {
+                    spotifySearchFilter = "playlist"
+                    spotifySearchQuery = query
+                    runSpotifySearch()
+                }
+            }
+            moodLine.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(10) })
+        }
+        moodScroll.addView(moodLine)
+        col.addView(moodScroll, lp(b = 16))
 
         val searchCard = card()
         searchCard.addView(label("Buscar música", 17f, cText, true))
@@ -810,26 +843,20 @@ class MainActivity : Activity() {
         })
 
         if (recentMedia == null && !recentMediaLoading && recentMediaError == null) loadRecentlyPlayedMedia()
-        col.addView(label("TU MÚSICA RECIENTE", 19f, cText, true).apply {
-            setPadding(0, dp(2), 0, dp(10))
-        })
+        col.addView(label("PARA TI", 11f, cAccent, true).apply { letterSpacing = 0.14f; setPadding(0, dp(6), 0, 0) })
+        col.addView(label("Continúa escuchando", 24f, cText, true).apply { setPadding(0, 0, 0, dp(12)) })
         when {
             recentMediaLoading -> col.addView(label("Cargando tus discos y playlists…", 13f, cMuted).apply { setPadding(0, 0, 0, dp(12)) })
             recentMediaError != null -> col.addView(label("No se pudieron cargar tus discos recientes. ${recentMediaError}", 12f, cMuted).apply { setPadding(0, 0, 0, dp(12)) })
             recentMedia.isNullOrEmpty() -> col.addView(label("Cuando escuches álbumes o playlists en Spotify, aparecerán aquí.", 13f, cMuted).apply { setPadding(0, 0, 0, dp(12)) })
             else -> {
-                val recentGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                recentMedia!!.take(8).chunked(2).forEach { pair ->
-                    val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                    pair.forEachIndexed { index, item ->
-                        line.addView(recentMediaTile(item), LinearLayout.LayoutParams(0, dp(76), 1f).apply {
-                            if (index == 0) rightMargin = dp(6) else leftMargin = dp(6)
-                        })
-                    }
-                    if (pair.size == 1) line.addView(View(this), LinearLayout.LayoutParams(0, dp(76), 1f).apply { leftMargin = dp(6) })
-                    recentGrid.addView(line, lp(b = 8))
+                val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+                val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                recentMedia!!.take(10).forEach { item ->
+                    line.addView(bigCoverCard(item), LinearLayout.LayoutParams(dp(190), dp(190)).apply { rightMargin = dp(12) })
                 }
-                col.addView(recentGrid, lp(b = 14))
+                hs.addView(line)
+                col.addView(hs, lp(b = 20))
             }
         }
 
@@ -846,10 +873,28 @@ class MainActivity : Activity() {
 
         if (recentTracks == null && !recentLoading && recentError == null) loadRecentlyPlayed()
         if (recentTracks != null && recentTracks!!.isNotEmpty()) {
-            col.addView(label("ESCUCHADO RECIENTEMENTE", 11f, cGreen, true).apply {
-                setPadding(0, dp(4), 0, dp(8))
-            })
-            recentTracks!!.take(5).forEach { col.addView(spotifyResultRow(it), lp(b = 7)) }
+            val qh = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val qt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            qt.addView(label("BASADO EN LO QUE MÁS ESCUCHAS", 11f, cAccent, true).apply { letterSpacing = 0.1f })
+            qt.addView(label("Selección rápida", 24f, cText, true))
+            qh.addView(qt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            qh.addView(label("▶", 20f, cOnAccent, true).apply {
+                gravity = Gravity.CENTER
+                background = rounded(Color.parseColor("#FDBA95"), 32)
+                isClickable = true
+                setOnClickListener { recentTracks!!.firstOrNull()?.let { playSpotifyItem(it) } }
+            }, LinearLayout.LayoutParams(dp(56), dp(56)))
+            col.addView(qh, lp(b = 12))
+            recentTracks!!.take(8).chunked(2).forEach { pair ->
+                val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                pair.forEachIndexed { index, item ->
+                    line.addView(quickTrackTile(item), LinearLayout.LayoutParams(0, dp(76), 1f).apply {
+                        if (index == 0) rightMargin = dp(6) else leftMargin = dp(6)
+                    })
+                }
+                if (pair.size == 1) line.addView(View(this), LinearLayout.LayoutParams(0, dp(76), 1f).apply { leftMargin = dp(6) })
+                col.addView(line, lp(b = 10))
+            }
         } else if (recentLoading) {
             col.addView(label("Cargando lo que escuchaste recientemente…", 13f, cMuted).apply { setPadding(0, 0, 0, dp(10)) })
         } else if (recentError != null) {
@@ -931,6 +976,53 @@ class MainActivity : Activity() {
             recentMediaLoading = false
             runOnUiThread { if (tab == 1) renderTab() }
         }.start()
+    }
+
+    /** Big cover card with the title over the picture, for the "Continúa escuchando" carousel. */
+    private fun bigCoverCard(item: SpotifySearchItem): View {
+        val box = FrameLayout(this).apply {
+            background = rounded(cSurface2, 22)
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) { outline.setRoundRect(0, 0, view.width, view.height, dp(22).toFloat()) }
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { if (item.type == "album") openAlbum(item) else playSpotifyItem(item) }
+        }
+        val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        box.addView(cover, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        item.imageUrl?.let { loadImage(it, cover) }
+        val shade = View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.TRANSPARENT, Color.parseColor("#CC000000")))
+        }
+        box.addView(shade, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(110), Gravity.BOTTOM))
+        val txt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(14), dp(12)) }
+        txt.addView(label(item.name, 17f, Color.WHITE, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        if (item.subtitle.isNotBlank()) txt.addView(label(item.subtitle, 13f, Color.parseColor("#D0D3D9")).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        box.addView(txt, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        return box
+    }
+
+    /** Compact track tile (cover + title + artist) for the "Selección rápida" grid. */
+    private fun quickTrackTile(item: SpotifySearchItem): View {
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = ripple(rounded(Color.parseColor("#1B1F26"), 18))
+            clipToOutline = true
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { playSpotifyItem(item) }
+        }
+        val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(cSurface2) }
+        tile.addView(cover, LinearLayout.LayoutParams(dp(76), dp(76)))
+        item.imageUrl?.let { loadImage(it, cover) }
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0) }
+        info.addView(label(item.name, 14f, cText, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        info.addView(label(item.subtitle, 12f, cMuted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        tile.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        return tile
     }
 
     private fun recentMediaTile(item: SpotifySearchItem): View {
