@@ -733,7 +733,7 @@ class MainActivity : Activity() {
         return row
     }
 
-    // ---------- RoadMusic (Audius) ----------
+    // ---------- RoadMusic (NewPipe) ----------
 
     private val rmLibrary by lazy { RoadMusicLibrary(this) }
     private var rmSection = 0          // 0 Inicio, 1 Buscar, 2 Biblioteca
@@ -753,7 +753,7 @@ class MainActivity : Activity() {
             else -> if (hour < 12) "Buenos días" else if (hour < 20) "Buenas tardes" else "Buenas noches"
         }
         col.addView(label(title, 28f, cText, true))
-        col.addView(label("Música independiente de Audius", 12f, cMuted).apply { setPadding(0, dp(2), 0, dp(12)) })
+        col.addView(label("Música desde NewPipe", 12f, cMuted).apply { setPadding(0, dp(2), 0, dp(12)) })
 
         // Navegación interna
         val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -845,7 +845,7 @@ class MainActivity : Activity() {
         col.addView(status, lp(b = 6))
         col.addView(list)
         val genre = rmGenre
-        rmLoad(status, list) { AudiusClient.trending(genre) }
+        rmLoad(status, list) { rmNewPipeSearch(genre?.let { it + " music" } ?: "popular music") }
     }
 
     private fun rmSearchSection(col: LinearLayout) {
@@ -880,10 +880,10 @@ class MainActivity : Activity() {
         val genre = rmGenre
         if (q.isNotBlank()) {
             status.text = "Buscando…"
-            rmLoad(status, list) { AudiusClient.search(q) }
+            rmLoad(status, list) { rmNewPipeSearch(q) }
         } else {
             status.text = "Cargando…"
-            rmLoad(status, list) { AudiusClient.trending(genre) }
+            rmLoad(status, list) { rmNewPipeSearch(genre?.let { it + " music" } ?: "popular music") }
         }
     }
 
@@ -938,8 +938,21 @@ class MainActivity : Activity() {
 
     private fun rmPlay(t: RoadMusicTrack) {
         rmLibrary.addRecent(t)
-        playRoadMusicTrack(t)
+        toast("Preparando audio…")
+        Thread {
+            try {
+                val audioUrl = YoutubeSearchSource().resolveAudioUrl(t.id)
+                runOnUiThread { playRoadMusicTrack(t.copy(streamUrl = audioUrl)) }
+            } catch (e: Exception) {
+                runOnUiThread { toast(e.message?.take(140) ?: "No se pudo obtener el audio.") }
+            }
+        }.start()
     }
+
+    private fun rmNewPipeSearch(query: String): List<RoadMusicTrack> =
+        YoutubeSearchSource().search(query, 24).map { item ->
+            RoadMusicTrack(id = item.url, title = item.title, artist = item.uploader, artworkUrl = item.thumbnailUrl, streamUrl = item.url)
+        }
 
     private fun rmLoad(status: TextView, list: LinearLayout, fetch: () -> List<RoadMusicTrack>) {
         Thread {
@@ -976,8 +989,6 @@ class MainActivity : Activity() {
         val textCol = column()
         textCol.addView(label(t.title, 13f, cText, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
         textCol.addView(label(t.artist, 11f, cMuted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, 0) })
-        val secs = AudiusClient.durationOf(t.id)
-        if (secs > 0) textCol.addView(label("%d:%02d".format(secs / 60, secs % 60), 10f, cAccent).apply { setPadding(0, dp(3), 0, 0) })
         row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(12) })
         val heart = label(if (rmLibrary.isFavorite(t.id)) "♥" else "♡", 22f, if (rmLibrary.isFavorite(t.id)) cAccent else cMuted).apply {
             setPadding(dp(10), dp(4), dp(6), dp(4))
