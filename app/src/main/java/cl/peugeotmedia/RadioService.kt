@@ -66,6 +66,10 @@ class RadioService : MediaLibraryService() {
                 exo.play()
             }
 
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) remotePlayer?.onTrackEnded()
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 // Spotify items are a silent "fake" track: no audio focus (Spotify keeps it), no sound.
                 val spotify = isSpotifyId(mediaItem?.mediaId)
@@ -218,6 +222,41 @@ class RadioService : MediaLibraryService() {
             executor.execute { try { block(SpotifyClient(this@RadioService)) } catch (_: Exception) { } }
         }
 
+        private fun currentRmId(): String? =
+            exo.currentMediaItem?.mediaId?.takeIf { it.startsWith(RM_TRACK_PREFIX) }?.removePrefix(RM_TRACK_PREFIX)
+
+        private fun rmStepAvailable(): Boolean {
+            val id = currentRmId() ?: return false
+            return rmContext.size > 1 && rmContext.contains(id)
+        }
+
+        /** Next or previous RoadMusic song of the folder it was started from. */
+        private fun stepRm(delta: Int) {
+            val ids = rmContext
+            val index = ids.indexOf(currentRmId())
+            if (index < 0 || ids.size < 2) return
+            val targetId = ids[(index + delta + ids.size) % ids.size]
+            executor.execute {
+                try {
+                    val library = RoadMusicLibrary(this@RadioService)
+                    val track = library.track(targetId) ?: return@execute
+                    val playable = track.copy(streamUrl = YoutubeSearchSource().resolveAudioUrl(track.id))
+                    library.addRecent(playable)
+                    val item = playable.toMediaItem()
+                    mainHandler.post {
+                        exo.setMediaItem(item)
+                        exo.prepare()
+                        exo.play()
+                    }
+                } catch (_: Exception) { }
+            }
+        }
+
+        /** A RoadMusic song finished: go on with the next one automatically. */
+        fun onTrackEnded() {
+            if (rmStepAvailable()) stepRm(1)
+        }
+
         private fun radioStepAvailable(): Boolean = !onSpotify() && radioContext.size > 1 &&
             radioContext.contains(exo.currentMediaItem?.mediaId)
 
@@ -241,7 +280,7 @@ class RadioService : MediaLibraryService() {
 
         override fun getAvailableCommands(): Player.Commands {
             val base = super.getAvailableCommands()
-            if (radioStepAvailable()) {
+            if (radioStepAvailable() || rmStepAvailable()) {
                 return base.buildUpon()
                     .addAll(
                         Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_PREVIOUS,
@@ -279,19 +318,19 @@ class RadioService : MediaLibraryService() {
         }
 
         override fun seekToNext() {
-            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.next() } } else if (radioStepAvailable()) stepRadio(1) else super.seekToNext()
+            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.next() } } else if (rmStepAvailable()) stepRm(1) else if (radioStepAvailable()) stepRadio(1) else super.seekToNext()
         }
 
         override fun seekToNextMediaItem() {
-            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.next() } } else if (radioStepAvailable()) stepRadio(1) else super.seekToNextMediaItem()
+            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.next() } } else if (rmStepAvailable()) stepRm(1) else if (radioStepAvailable()) stepRadio(1) else super.seekToNextMediaItem()
         }
 
         override fun seekToPrevious() {
-            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.previous() } } else if (radioStepAvailable()) stepRadio(-1) else super.seekToPrevious()
+            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.previous() } } else if (rmStepAvailable()) stepRm(-1) else if (radioStepAvailable()) stepRadio(-1) else super.seekToPrevious()
         }
 
         override fun seekToPreviousMediaItem() {
-            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.previous() } } else if (radioStepAvailable()) stepRadio(-1) else super.seekToPreviousMediaItem()
+            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.previous() } } else if (rmStepAvailable()) stepRm(-1) else if (radioStepAvailable()) stepRadio(-1) else super.seekToPreviousMediaItem()
         }
     }
 
@@ -494,6 +533,9 @@ class RadioService : MediaLibraryService() {
         .build()
 
     @Volatile private var radioContext: List<String> = emptyList()
+    /** RoadMusic songs of the folder last browsed, and of the queue now playing (ids without the prefix). */
+    @Volatile private var rmBrowse: List<String> = emptyList()
+    @Volatile private var rmContext: List<String> = emptyList()
 
     private fun resolve(item: MediaItem): MediaItem {
         val station = Stations.byId(item.mediaId) ?: return item
@@ -565,6 +607,7 @@ class RadioService : MediaLibraryService() {
                 RM_ID, RM_RECENTS_ID, RM_FAVS_ID -> {
                     val library = RoadMusicLibrary(this@RadioService)
                     val tracks = if (parentId == RM_FAVS_ID) library.favorites() else library.recents()
+                    rmBrowse = tracks.map { it.id }
                     val items = tracks.map { track ->
                         library.rememberTrack(track)
                         track.toMediaItem()
@@ -635,7 +678,9 @@ class RadioService : MediaLibraryService() {
                         val library = RoadMusicLibrary(this@RadioService)
                         val name = playlistName(parentId.removePrefix(RM_PL_PREFIX))
                             ?: return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
-                        val items = library.playlistTracks(name).map { track ->
+                        val playlistTracks = library.playlistTracks(name)
+                        rmBrowse = playlistTracks.map { it.id }
+                        val items = playlistTracks.map { track ->
                             library.rememberTrack(track)
                             track.toMediaItem()
                         }.ifEmpty { listOf(noticeItem("Esta playlist está vacía")) }
@@ -777,6 +822,8 @@ class RadioService : MediaLibraryService() {
                     future.setException(IllegalArgumentException("No se pueden mezclar fuentes en RoadMusic."))
                     return future
                 }
+                val tappedId = mediaItems.first().mediaId.removePrefix(RM_TRACK_PREFIX)
+                rmContext = if (rmBrowse.contains(tappedId)) rmBrowse else listOf(tappedId)
                 executor.execute {
                     try {
                         val library = RoadMusicLibrary(this@RadioService)
