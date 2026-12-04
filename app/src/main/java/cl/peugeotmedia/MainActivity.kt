@@ -129,6 +129,7 @@ class MainActivity : Activity() {
 
     private var updateRow: TextView? = null
     private var downloadedId: Long = -1L
+    private var inForeground = false
     private var currentVersion = "0.0.0"
     private val updateJsonUrl = "https://raw.githubusercontent.com/memobikers1-ship-it/peugeot-media/main/latest.json"
     private val apkUrl = "https://github.com/memobikers1-ship-it/peugeot-media/releases/latest/download/app-release.apk"
@@ -141,8 +142,10 @@ class MainActivity : Activity() {
                     if (cursor.moveToFirst()) {
                         val column = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
                         val result = if (column >= 0) cursor.getInt(column) else -1
-                        if (result == DownloadManager.STATUS_SUCCESSFUL) installDownloadedApk()
-                        else runOnUiThread { toast("La descarga falló. Intenta nuevamente.") }
+                        if (result == DownloadManager.STATUS_SUCCESSFUL) {
+                            getSharedPreferences("updater", MODE_PRIVATE).edit().putBoolean("ready", true).apply()
+                            if (inForeground) runOnUiThread { promptInstall() }
+                        } else runOnUiThread { toast("La descarga falló. Intenta nuevamente.") }
                     }
                 }
             }
@@ -1407,15 +1410,50 @@ class MainActivity : Activity() {
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "on-the-road-media-$version.apk")
             downloadedId = (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
-            getSharedPreferences("updater", MODE_PRIVATE).edit().putLong("download_id", downloadedId).apply()
+            getSharedPreferences("updater", MODE_PRIVATE).edit()
+                .putLong("download_id", downloadedId).putString("download_version", version).putBoolean("ready", false).apply()
             setUpdateText("Descargando actualización…")
-            toast("Descargando actualización. Al terminar se abrirá el instalador.")
+            toast("Descargando actualización. Cuando termine, vuelve a esta app y toca Instalar.")
         } catch (_: Exception) {
             toast("No se pudo iniciar la descarga")
         }
     }
 
+    private fun promptInstall() {
+        if (isFinishing) return
+        val prefs = getSharedPreferences("updater", MODE_PRIVATE)
+        val version = prefs.getString("download_version", "") ?: ""
+        if (version.isNotEmpty() && compareVersions(version, currentVersion) <= 0) {
+            prefs.edit().putBoolean("ready", false).apply()
+            return
+        }
+        downloadedId = prefs.getLong("download_id", -1L)
+        AlertDialog.Builder(this)
+            .setTitle("Actualización lista")
+            .setMessage("On The Road Media $version ya se descargó. Toca Instalar para actualizar.")
+            .setNegativeButton("Más tarde", null)
+            .setPositiveButton("Instalar") { _, _ -> installDownloadedApk() }
+            .show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        inForeground = true
+        val prefs = getSharedPreferences("updater", MODE_PRIVATE)
+        if (prefs.getBoolean("ready", false)) {
+            // The download finished while the app was in the background.
+            prefs.edit().putBoolean("ready", false).apply()
+            promptInstall()
+        }
+    }
+
+    override fun onPause() {
+        inForeground = false
+        super.onPause()
+    }
+
     private fun installDownloadedApk() {
+        if (downloadedId == -1L) downloadedId = getSharedPreferences("updater", MODE_PRIVATE).getLong("download_id", -1L)
         val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
         val uri = manager.getUriForDownloadedFile(downloadedId) ?: run {
             toast("La descarga no se completó correctamente")
