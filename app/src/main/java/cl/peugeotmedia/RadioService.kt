@@ -73,6 +73,10 @@ class RadioService : MediaLibraryService() {
                 exo.repeatMode = if (spotify) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
                 exo.volume = if (spotify) 0f else 1f
                 if (spotify) startPolling()
+                val id = mediaItem?.mediaId
+                if (id != null && (spotify || Stations.byId(id) != null)) {
+                    getSharedPreferences("last_play", MODE_PRIVATE).edit().putString("id", id).apply()
+                }
             }
         })
         val player = RemotePlayer(exo)
@@ -648,6 +652,38 @@ class RadioService : MediaLibraryService() {
                     return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
                 }
             }
+        }
+
+        /** Android Auto asked to "just play": continue with what was playing last, radio or Spotify. */
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            val id = getSharedPreferences("last_play", MODE_PRIVATE).getString("id", null)
+            if (id == null) {
+                future.setException(UnsupportedOperationException("Nada que reanudar"))
+                return future
+            }
+            if (isSpotifyId(id)) {
+                mainHandler.post { remotePlayer?.resetSpotify() }
+                future.set(MediaSession.MediaItemsWithStartPosition(listOf(spotifyPlaceholder(id)), 0, 0L))
+                return future
+            }
+            val station = Stations.byId(id)
+            if (station == null) {
+                future.setException(UnsupportedOperationException("Radio desconocida"))
+                return future
+            }
+            executor.execute {
+                try {
+                    radioContext = Stations.all.map { it.id }
+                    future.set(MediaSession.MediaItemsWithStartPosition(listOf(resolve(station.toBrowseItem())), 0, 0L))
+                } catch (e: Exception) {
+                    future.setException(e)
+                }
+            }
+            return future
         }
 
         override fun onGetItem(
