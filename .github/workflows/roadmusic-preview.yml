@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - roadmusic-visual-refresh
+      - roadmusic-0.9.33
 
 permissions:
   contents: read
