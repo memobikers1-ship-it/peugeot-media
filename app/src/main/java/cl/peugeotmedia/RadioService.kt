@@ -330,6 +330,12 @@ class RadioService : MediaLibraryService() {
         putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 2)
     }
 
+    /** Android Auto list hints: render browsable entries as compact rows, not large tiles. */
+    private fun listExtras(): Bundle = Bundle().apply {
+        putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 1)
+        putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1)
+    }
+
     private fun rootParams(): LibraryParams = LibraryParams.Builder()
         .setExtras(Bundle().apply {
             putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true)
@@ -499,13 +505,11 @@ class RadioService : MediaLibraryService() {
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 RADIOS_ID -> {
-                    val gridHints = Bundle().apply {
-                        putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 2)
-                        putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 2)
-                    }
+                    // Compact list entries for the two radio destinations.
+                    val listHints = listExtras()
                     val items = listOf(
-                        folder(FAVS_ID, "★ Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, Bundle(gridHints)),
-                        folder(ALL_RADIOS_ID, "Radios", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, Bundle(gridHints))
+                        folder(FAVS_ID, "★ Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, Bundle(listHints)),
+                        folder(ALL_RADIOS_ID, "Radios", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, Bundle(listHints))
                     )
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
