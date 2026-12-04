@@ -742,6 +742,9 @@ class MainActivity : Activity() {
     private var rmQuery = ""
     private var rmLibTab = 0           // 0 Recientes, 1 Me gusta, 2 Playlists
     private var rmPlaylist: String? = null
+    private var rmSpotifyRecent: List<RoadMusicTrack>? = null
+    private var rmSpotifyRecentLoading = false
+    private var rmSpotifyRecentError: String? = null
 
     private fun rmRefresh() { if (tab == 2) renderTab() }
 
@@ -842,6 +845,8 @@ class MainActivity : Activity() {
         }
         col.addView(discover, lp(b = 8))
 
+        rmSpotifyRecentSection(col)
+
         col.addView(rmSectionTitle(if (rmGenre == null) "Hecho para ti" else "Lo más escuchado · $rmGenre"))
         val list = column()
         val status = label("Cargando música…", 12f, cMuted)
@@ -849,6 +854,53 @@ class MainActivity : Activity() {
         col.addView(list)
         val genre = rmGenre
         rmLoad(status, list) { rmNewPipeSearch(genre?.let { it + " music" } ?: "popular music") }
+    }
+
+    private fun rmSpotifyRecentSection(col: LinearLayout) {
+        if (!::spotify.isInitialized || !spotify.isConnected) return
+        col.addView(rmSectionTitle("Tus escuchados de Spotify"))
+        col.addView(label("Tus canciones recientes, listas para reproducir en RoadMusic", 11f, cMuted).apply {
+            setPadding(0, 0, 0, dp(8))
+        })
+        val list = column()
+        col.addView(list)
+        val cached = rmSpotifyRecent
+        if (cached != null) {
+            if (cached.isEmpty()) list.addView(label(rmSpotifyRecentError ?: "No encontramos canciones recientes.", 12f, cMuted))
+            else cached.forEach { list.addView(rmTrackRow(it, cached), lp(b = 8)) }
+            return
+        }
+        val status = label(if (rmSpotifyRecentLoading) "Importando tus escuchados…" else "Cargando tu historial de Spotify…", 12f, cMuted)
+        list.addView(status)
+        if (rmSpotifyRecentLoading) return
+        rmSpotifyRecentLoading = true
+        Thread {
+            try {
+                val recent = spotify.recentlyPlayed()
+                val source = YoutubeSearchSource()
+                val mapped = recent.mapNotNull { item ->
+                    try {
+                        val query = (item.name + " " + item.subtitle).trim()
+                        val match = source.search(query, 5).firstOrNull() ?: return@mapNotNull null
+                        RoadMusicTrack(
+                            id = match.url,
+                            title = item.name,
+                            artist = item.subtitle,
+                            artworkUrl = item.imageUrl ?: match.thumbnailUrl,
+                            streamUrl = match.url
+                        )
+                    } catch (_: Exception) { null }
+                }.distinctBy { it.id }
+                rmSpotifyRecent = mapped
+                rmSpotifyRecentError = if (mapped.isEmpty()) "No se pudieron encontrar equivalentes en YouTube." else null
+            } catch (e: Exception) {
+                rmSpotifyRecent = emptyList()
+                rmSpotifyRecentError = e.message ?: "No se pudo leer el historial de Spotify."
+            } finally {
+                rmSpotifyRecentLoading = false
+                runOnUiThread { if (tab == 2 && rmSection == 0) renderTab() }
+            }
+        }.start()
     }
 
     private fun rmSearchSection(col: LinearLayout) {
