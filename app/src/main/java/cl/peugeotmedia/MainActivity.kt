@@ -454,8 +454,8 @@ class MainActivity : Activity() {
             }
             miniBadge.text = Stations.byId(currentRadioId)?.initials ?: ""
             miniBadge.background = rounded(badgeColor(currentRadioId), 12)
-            val playing = Stations.byId(currentRadioId)
-            if (playing != null) loadLogo(playing, miniLogo) else miniLogo.visibility = View.GONE
+            val radioStation = Stations.byId(currentRadioId)
+            if (radioStation != null) loadLogo(radioStation, miniLogo) else miniLogo.visibility = View.GONE
             miniButton.playing = playing || buffering
         } else if (source == "spotify") {
             miniTitle.text = spotifyTitle
