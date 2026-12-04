@@ -72,7 +72,23 @@ object Stations {
         Station("Radio Zero", "Nacional · Pop", listOf("Zero")),
         Station("Radio Duna", "Nacional · Pop", listOf("Duna")),
         Station("Radio Agricultura", "Nacional · Noticias", listOf("Agricultura")),
-        Station("Radio Beethoven", "Nacional · Clásica", listOf("Beethoven"))
+        Station("Radio Beethoven", "Nacional · Clásica", listOf("Beethoven")),
+        Station("Play FM", "Nacional · Pop", listOf("Play FM", "PlayFM")),
+        Station("FM Hit", "Nacional · Éxitos", listOf("FM Hit", "FMHit")),
+        Station("Radio Nuevo Mundo", "Nacional · Clásicos", listOf("Nuevo Mundo")),
+        Station("Radio Positiva", "Temuco · Pop", listOf("Positiva")),
+        Station("Radio Uno", "Nacional · Pop", listOf("Radio Uno")),
+        Station("Radio Paulina", "Nacional · Pop", listOf("Paulina")),
+        Station("Radio Horizonte", "Nacional · Adulto contemporáneo", listOf("Horizonte")),
+        Station("Radio Chilena", "Nacional · Noticias", listOf("Radio Chilena", "Chilena")),
+        Station("Radio Santa María", "Nacional · Noticias", listOf("Santa Maria", "Santa María")),
+        Station("Radio Portales", "Santiago · Noticias", listOf("Portales")),
+        Station("Radio Rumba", "Nacional · Tropical", listOf("Rumba")),
+        Station("Radio Tiempo", "Temuco · Variada", listOf("Radio Tiempo", "FM Tiempo")),
+        Station("Radio Frontera", "Temuco · Variada", listOf("Radio Frontera", "Frontera")),
+        Station("Radio Pehuén", "La Araucanía · Variada", listOf("Pehuen", "Pehuén")),
+        Station("Radio Mix", "Nacional · Pop", listOf("Radio Mix")),
+        Station("Radio Estrella", "Nacional · Variada", listOf("Radio Estrella"))
     )
 
     fun byId(id: String): Station? = all.firstOrNull { it.id == id }
