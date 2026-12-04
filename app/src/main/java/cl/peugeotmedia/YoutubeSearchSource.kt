@@ -7,6 +7,9 @@ import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
+import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
@@ -23,6 +26,19 @@ data class YoutubeSearchResult(
     val uploader: String,
     val thumbnailUrl: String?,
     val durationSeconds: Long
+)
+
+data class YoutubePlaylistResult(
+    val url: String,
+    val title: String,
+    val uploader: String,
+    val thumbnailUrl: String?,
+    val streamCount: Long
+)
+
+data class YoutubePlaylistDetails(
+    val playlist: YoutubePlaylistResult,
+    val tracks: List<YoutubeSearchResult>
 )
 
 class YoutubeSearchSource {
@@ -47,6 +63,56 @@ class YoutubeSearchSource {
             }
             .distinctBy { it.url }
             .take(limit.coerceIn(1, 30))
+    }
+
+    /** Search YouTube playlists and return their public metadata. */
+    fun searchPlaylists(query: String, limit: Int = 20): List<YoutubePlaylistResult> {
+        val clean = query.trim().take(160)
+        require(clean.isNotEmpty()) { "Escribe el nombre de una playlist." }
+        initialize()
+        val service = ServiceList.YouTube
+        val handler = service.searchQHFactory.fromQuery(clean, listOf("playlists"), "")
+        val info = SearchInfo.getInfo(service, handler)
+        return info.relatedItems
+            .filterIsInstance<PlaylistInfoItem>()
+            .map { item ->
+                YoutubePlaylistResult(
+                    url = item.url,
+                    title = item.name,
+                    uploader = item.uploaderName.orEmpty(),
+                    thumbnailUrl = item.thumbnails.maxByOrNull { it.height }?.url,
+                    streamCount = item.streamCount.coerceAtLeast(0)
+                )
+            }
+            .distinctBy { it.url }
+            .take(limit.coerceIn(1, 30))
+    }
+
+    /** Extract all available video entries from a public YouTube playlist. */
+    fun loadPlaylist(playlist: YoutubePlaylistResult): YoutubePlaylistDetails {
+        initialize()
+        val info = PlaylistInfo.getInfo(ServiceList.YouTube, playlist.url)
+        val tracks = info.relatedItems
+            .filterIsInstance<StreamInfoItem>()
+            .filter { it.streamType == StreamType.VIDEO_STREAM || it.streamType == StreamType.AUDIO_STREAM }
+            .map { item ->
+                YoutubeSearchResult(
+                    url = item.url,
+                    title = item.name,
+                    uploader = item.uploaderName.orEmpty(),
+                    thumbnailUrl = item.thumbnails.maxByOrNull { it.height }?.url,
+                    durationSeconds = item.duration.coerceAtLeast(0)
+                )
+            }
+            .distinctBy { it.url }
+        val metadata = YoutubePlaylistResult(
+            url = info.url,
+            title = info.name,
+            uploader = info.uploaderName.orEmpty(),
+            thumbnailUrl = info.thumbnails.maxByOrNull { it.height }?.url ?: playlist.thumbnailUrl,
+            streamCount = tracks.size.toLong()
+        )
+        return YoutubePlaylistDetails(metadata, tracks)
     }
 
     /**
