@@ -125,7 +125,10 @@ class MainActivity : Activity() {
     private var spotifyDetailAlbums: List<SpotifySearchItem> = emptyList()
     private var spotifyArtistBio = ""
     private var recentLoading = false
-    private val images = LruCache<String, Bitmap>(60)
+    private val images = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+    private val imagePool = java.util.concurrent.Executors.newFixedThreadPool(4)
 
     private var updateRow: TextView? = null
     private var downloadedId: Long = -1L
@@ -154,7 +157,6 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        connectSpotifyRemote()
     }
 
     override fun onStop() {
@@ -1280,20 +1282,26 @@ class MainActivity : Activity() {
             view.setImageBitmap(cached)
             return
         }
-        Thread {
+        imagePool.execute {
             try {
                 val connection = URL(url).openConnection() as HttpURLConnection
                 connection.connectTimeout = 8000
                 connection.readTimeout = 10000
-                val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                val bytes = connection.inputStream.use { it.readBytes() }
                 connection.disconnect()
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= 360) sample *= 2
+                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                 if (bitmap != null) {
                     images.put(url, bitmap)
                     runOnUiThread { if (view.tag == url) view.setImageBitmap(bitmap) }
                 }
             } catch (_: Exception) {
             }
-        }.start()
+        }
     }
 
     // ---------- Settings & updates ----------

@@ -261,7 +261,8 @@ class SpotifyClient(context: Context) {
         val arr = JSONObject(body).optJSONArray("items") ?: return emptyList()
         val out = ArrayList<SpotifySearchItem>()
         val seenAlbums = HashSet<String>()
-        val seenPlaylists = HashSet<String>()
+        val seenPlaylists = LinkedHashSet<String>()
+        val albums = ArrayList<SpotifySearchItem>()
         for (i in 0 until arr.length()) {
             val entry = arr.optJSONObject(i) ?: continue
             val track = entry.optJSONObject("track") ?: continue
@@ -271,25 +272,36 @@ class SpotifyClient(context: Context) {
                 val artists = album.optJSONArray("artists")
                 val artistNames = if (artists == null) "" else
                     (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.optString("name") }.joinToString(", ")
-                out.add(SpotifySearchItem(albumId, album.optString("name", "Álbum"), artistNames, album.optString("uri"), "album", pickImage(album)))
+                albums.add(SpotifySearchItem(albumId, album.optString("name", "Álbum"), artistNames, album.optString("uri"), "album", pickImage(album)))
             }
             val context = entry.optJSONObject("context")
             val contextUri = context?.optString("uri").orEmpty()
-            if (context?.optString("type") == "playlist" && contextUri.startsWith("spotify:playlist:")) {
-                val playlistId = contextUri.substringAfterLast(":")
-                if (seenPlaylists.add(playlistId)) {
-                    try {
-                        val (playlistStatus, playlistBody) = request("GET", "https://api.spotify.com/v1/playlists/$playlistId", token)
-                        if (playlistStatus in 200..299) {
-                            val playlist = JSONObject(playlistBody)
-                            out.add(SpotifySearchItem(
-                                playlistId, playlist.optString("name", "Playlist"),
-                                "Playlist · " + playlist.optJSONObject("owner")?.optString("display_name").orEmpty(),
-                                contextUri, "playlist", pickImage(playlist)
-                            ))
-                        }
-                    } catch (_: Exception) { }
+            if (context?.optString("type") == "playlist" && contextUri.startsWith("spotify:playlist:") && seenPlaylists.size < 8) {
+                seenPlaylists.add(contextUri.substringAfterLast(":"))
+            }
+        }
+        out.addAll(albums)
+        if (seenPlaylists.isNotEmpty()) {
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+            try {
+                val jobs = seenPlaylists.map { playlistId ->
+                    pool.submit(java.util.concurrent.Callable<SpotifySearchItem?> {
+                        try {
+                            val (playlistStatus, playlistBody) = request("GET", "https://api.spotify.com/v1/playlists/$playlistId", token)
+                            if (playlistStatus in 200..299) {
+                                val playlist = JSONObject(playlistBody)
+                                SpotifySearchItem(
+                                    playlistId, playlist.optString("name", "Playlist"),
+                                    "Playlist · " + playlist.optJSONObject("owner")?.optString("display_name").orEmpty(),
+                                    "spotify:playlist:$playlistId", "playlist", pickImage(playlist)
+                                )
+                            } else null
+                        } catch (_: Exception) { null }
+                    })
                 }
+                jobs.forEach { job -> job.get()?.let { out.add(it) } }
+            } finally {
+                pool.shutdown()
             }
         }
         return out
