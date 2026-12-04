@@ -947,7 +947,7 @@ class MainActivity : Activity() {
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
-            background = ripple(rounded(Color.parseColor("#20202A"), 28, cLine), Color.WHITE)
+            background = ripple(rounded(Color.parseColor("#20202A"), 28, cLine))
             setPadding(dp(20), dp(16), dp(20), dp(16))
             setText(rmQuery)
         }
