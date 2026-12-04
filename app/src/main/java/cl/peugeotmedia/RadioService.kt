@@ -212,8 +212,37 @@ class RadioService : MediaLibraryService() {
             executor.execute { try { block(SpotifyClient(this@RadioService)) } catch (_: Exception) { } }
         }
 
+        private fun radioStepAvailable(): Boolean = !onSpotify() && radioContext.size > 1 &&
+            radioContext.contains(exo.currentMediaItem?.mediaId)
+
+        /** Skips to the next or previous station of the list the radio was started from. */
+        private fun stepRadio(delta: Int) {
+            val ids = radioContext
+            val index = ids.indexOf(exo.currentMediaItem?.mediaId)
+            if (index < 0 || ids.size < 2) return
+            val station = Stations.byId(ids[(index + delta + ids.size) % ids.size]) ?: return
+            executor.execute {
+                try {
+                    val item = resolve(station.toBrowseItem())
+                    mainHandler.post {
+                        exo.setMediaItem(item)
+                        exo.prepare()
+                        exo.play()
+                    }
+                } catch (_: Exception) { }
+            }
+        }
+
         override fun getAvailableCommands(): Player.Commands {
             val base = super.getAvailableCommands()
+            if (radioStepAvailable()) {
+                return base.buildUpon()
+                    .addAll(
+                        Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_PREVIOUS,
+                        Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
+                    )
+                    .build()
+            }
             if (!onSpotify()) return base
             return base.buildUpon()
                 .addAll(
@@ -244,19 +273,19 @@ class RadioService : MediaLibraryService() {
         }
 
         override fun seekToNext() {
-            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.next() } } else super.seekToNext()
+            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.next() } } else if (radioStepAvailable()) stepRadio(1) else super.seekToNext()
         }
 
         override fun seekToNextMediaItem() {
-            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.next() } } else super.seekToNextMediaItem()
+            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.next() } } else if (radioStepAvailable()) stepRadio(1) else super.seekToNextMediaItem()
         }
 
         override fun seekToPrevious() {
-            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.previous() } } else super.seekToPrevious()
+            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.previous() } } else if (radioStepAvailable()) stepRadio(-1) else super.seekToPrevious()
         }
 
         override fun seekToPreviousMediaItem() {
-            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.previous() } } else super.seekToPreviousMediaItem()
+            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.previous() } } else if (radioStepAvailable()) stepRadio(-1) else super.seekToPreviousMediaItem()
         }
     }
 
@@ -434,6 +463,8 @@ class RadioService : MediaLibraryService() {
         )
         .build()
 
+    @Volatile private var radioContext: List<String> = emptyList()
+
     private fun resolve(item: MediaItem): MediaItem {
         val station = Stations.byId(item.mediaId) ?: return item
         val urls = StationRepository.candidates(this, station)
@@ -499,7 +530,10 @@ class RadioService : MediaLibraryService() {
                 }
                 FAVS_ID -> {
                     val favorites = Favorites.all(this@RadioService)
-                    val items = Stations.all.filter { it.id in favorites }.map { stationItem(it) }
+                    val items = Stations.all.filter { it.id in favorites }.map {
+                        val item = stationItem(it)
+                        item.buildUpon().setMediaId(FAV_PREFIX + it.id).build()
+                    }
                         .ifEmpty { listOf(noticeItem("Marca radios con ★ en la app del teléfono")) }
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
@@ -593,7 +627,15 @@ class RadioService : MediaLibraryService() {
             }
             executor.execute {
                 try {
-                    future.set(mediaItems.map { resolve(it) }.toMutableList())
+                    val first = mediaItems.firstOrNull()?.mediaId.orEmpty()
+                    radioContext = if (first.startsWith(FAV_PREFIX)) {
+                        val favorites = Favorites.all(this@RadioService)
+                        Stations.all.filter { it.id in favorites }.map { it.id }
+                    } else Stations.all.map { it.id }
+                    future.set(mediaItems.map { item ->
+                        val id = item.mediaId
+                        resolve(if (id.startsWith(FAV_PREFIX)) item.buildUpon().setMediaId(id.removePrefix(FAV_PREFIX)).build() else item)
+                    }.toMutableList())
                 } catch (e: Exception) {
                     future.setException(e)
                 }
@@ -606,6 +648,7 @@ class RadioService : MediaLibraryService() {
         const val ROOT_ID = "root"
         const val RADIOS_ID = "radios"
         const val FAVS_ID = "favs"
+        const val FAV_PREFIX = "fav:"
         const val SPOTIFY_ID = "spotify"
         const val RECENT_ID = "sprecent"
         const val SONGS_ID = "spsongs"

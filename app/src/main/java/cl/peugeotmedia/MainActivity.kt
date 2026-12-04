@@ -107,6 +107,7 @@ class MainActivity : Activity() {
     private var tabsView: View? = null
     private var npOpen = false
     private var rpOpen = false
+    private var radioFromFavs = false
     private var rpPlay: PlayPauseView? = null
     private var rpFav: TextView? = null
     private var npSeeking = false
@@ -372,7 +373,8 @@ class MainActivity : Activity() {
         }, Executor { command -> runOnUiThread(command) })
     }
 
-    private fun playStation(s: Station) {
+    private fun playStation(s: Station, fromFavs: Boolean = false) {
+        radioFromFavs = fromFavs
         val c = controller
         if (c == null) {
             toast("Conectando el reproductor. Intenta de nuevo en un momento.")
@@ -382,7 +384,7 @@ class MainActivity : Activity() {
         source = "radio"
         currentRadioId = s.id
         currentRadioName = s.name
-        c.setMediaItem(s.toBrowseItem())
+        c.setMediaItem(if (fromFavs) s.toBrowseItem().buildUpon().setMediaId("fav:" + s.id).build() else s.toBrowseItem())
         c.prepare()
         c.play()
         updateMini()
@@ -546,7 +548,7 @@ class MainActivity : Activity() {
         val favoriteStations = if (q.isEmpty()) list.filter { it.id in favorites } else emptyList()
         if (favoriteStations.isNotEmpty()) {
             box.addView(label("Favoritas", 14f, cAccent, true).apply { setPadding(0, dp(4), 0, dp(8)) })
-            favoriteStations.forEach { box.addView(stationRow(it), lp(b = 8)) }
+            favoriteStations.forEach { box.addView(stationRow(it, true), lp(b = 8)) }
             box.addView(label("Todas las radios", 14f, cMuted, true).apply { setPadding(0, dp(10), 0, dp(8)) })
         }
         list.forEach { box.addView(stationRow(it), lp(b = 8)) }
@@ -576,7 +578,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun stationRow(s: Station): View {
+    private fun stationRow(s: Station, fromFavs: Boolean = false): View {
         val selected = source == "radio" && currentRadioId == s.id
         val live = selected && controller?.isPlaying == true
         val row = LinearLayout(this).apply {
@@ -586,7 +588,7 @@ class MainActivity : Activity() {
             background = ripple(rounded(if (selected) cSurface2 else cSurface, 16, if (selected) cAccent else cLine))
             isClickable = true
             isFocusable = true
-            setOnClickListener { playStation(s) }
+            setOnClickListener { playStation(s, fromFavs) }
         }
         val badge = label(s.initials, 14f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER
@@ -1092,11 +1094,13 @@ class MainActivity : Activity() {
     }
 
     private fun stepStation(delta: Int) {
-        val list = Stations.all
+        val favorites = Favorites.all(this)
+        val favList = Stations.all.filter { it.id in favorites }
+        val list = if (radioFromFavs && favList.size > 1) favList else Stations.all
         val index = list.indexOfFirst { it.id == currentRadioId }
         if (index < 0) return
         val next = list[(index + delta + list.size) % list.size]
-        playStation(next)
+        playStation(next, radioFromFavs)
         body.removeAllViews()
         body.addView(buildRadioPlayer(next))
         miniBar.visibility = View.GONE
