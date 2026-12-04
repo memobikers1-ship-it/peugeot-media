@@ -1292,12 +1292,45 @@ class MainActivity : Activity() {
 
     private fun rmAddToPlaylistDialog(t: RoadMusicTrack) {
         val names = rmLibrary.playlistNames()
-        if (names.isEmpty()) { toast("Crea una playlist en Biblioteca primero."); return }
+        val options = listOf("+  Crear nueva playlist") + names
         AlertDialog.Builder(this).setTitle("Agregar a playlist")
-            .setItems(names.toTypedArray()) { _, i ->
-                rmLibrary.addToPlaylist(names[i], t)
-                toast("Agregada a ${names[i]}")
+            .setItems(options.toTypedArray()) { _, index ->
+                if (index == 0) {
+                    rmCreatePlaylistAndAddTrack(t)
+                } else {
+                    val selected = names[index - 1]
+                    rmLibrary.addToPlaylist(selected, t)
+                    toast("Agregada a $selected")
+                }
             }.show()
+    }
+
+    private fun rmCreatePlaylistAndAddTrack(t: RoadMusicTrack) {
+        val input = EditText(this).apply {
+            hint = "Nombre de la playlist"
+            isSingleLine = true
+            setTextColor(cText)
+            setHintTextColor(cMuted)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Nueva playlist")
+            .setMessage("Crea una playlist y agrega esta canción.")
+            .setView(input)
+            .setPositiveButton("Crear y agregar") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isBlank()) {
+                    toast("Escribe un nombre para la playlist.")
+                } else if (rmLibrary.playlistNames().any { it.equals(name, ignoreCase = true) }) {
+                    toast("Ya existe una playlist con ese nombre.")
+                } else {
+                    rmLibrary.savePlaylist(name, emptyList())
+                    rmLibrary.addToPlaylist(name, t)
+                    toast("Playlist creada y canción agregada")
+                    rmRefresh()
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     // ---------- Spotify ----------
