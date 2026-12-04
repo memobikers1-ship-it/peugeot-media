@@ -747,7 +747,34 @@ class MainActivity : Activity() {
                                     setPadding(dp(10), dp(9), dp(10), dp(9))
                                     isClickable = true
                                     isFocusable = true
-                                    setOnClickListener { toast("Resultado encontrado. La reproducción integrada requiere una fuente de audio autorizada; no se abrirá YouTube.") }
+                                    setOnClickListener {
+                                        isEnabled = false
+                                        status.text = "Preparando audio de ${item.title}…"
+                                        Thread {
+                                            try {
+                                                val audioUrl = YoutubeSearchSource().resolveAudioUrl(item.url)
+                                                runOnUiThread {
+                                                    isEnabled = true
+                                                    playRoadMusicTrack(
+                                                        RoadMusicTrack(
+                                                            id = item.url.hashCode().toString(),
+                                                            title = item.title,
+                                                            artist = item.uploader,
+                                                            artworkUrl = item.thumbnailUrl,
+                                                            streamUrl = audioUrl
+                                                        )
+                                                    )
+                                                    status.text = "Reproduciendo desde RoadMusic."
+                                                }
+                                            } catch (e: Exception) {
+                                                runOnUiThread {
+                                                    isEnabled = true
+                                                    status.text = "No se pudo preparar esta canción."
+                                                    toast(e.message?.take(140) ?: "Error al obtener el audio.")
+                                                }
+                                            }
+                                        }.start()
+                                    }
                                 }
                                 val cover = ImageView(this).apply {
                                     scaleType = ImageView.ScaleType.CENTER_CROP
@@ -807,7 +834,7 @@ class MainActivity : Activity() {
         val info = card()
         info.addView(label("Búsqueda de YouTube", 17f, cText, true))
         info.addView(label(
-            "Los resultados se muestran dentro de RoadMusic. No se abrirán páginas ni vídeos de YouTube. La reproducción integrada se conectará a una fuente de audio compatible.",
+            "Toca una canción para preparar su audio y reproducirlo aquí, sin abrir la aplicación de YouTube.",
             13f, cMuted
         ).apply { setPadding(0, dp(6), 0, 0) })
         col.addView(info, lp(b = 16))
