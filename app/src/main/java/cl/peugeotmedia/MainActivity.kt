@@ -706,50 +706,59 @@ class MainActivity : Activity() {
     // ---------- RoadMusic ----------
 
     private fun roadMusicView(): View {
-        val col = column()
-        col.addView(label("RoadMusic", 28f, cText, true))
-        col.addView(label("Tu música para el camino", 14f, cMuted).apply {
-            setPadding(0, dp(2), 0, dp(16))
+        val col = column().apply {
+            setPadding(dp(18), dp(12), dp(18), dp(24))
+        }
+
+        // Encabezado limpio: RoadMusic mantiene su identidad independiente.
+        col.addView(label("ROADMUSIC", 12f, cMuted, true).apply {
+            letterSpacing = 0.18f
+        })
+        col.addView(label("Tu música,\ntu camino.", 30f, cText, true).apply {
+            setPadding(0, dp(8), 0, dp(5))
+        })
+        col.addView(label("Descubre y reproduce música desde un solo lugar.", 13f, cMuted).apply {
+            setPadding(0, 0, 0, dp(20))
         })
 
         val search = EditText(this).apply {
-            hint = "Buscar canciones o artistas"
+            hint = "¿Qué quieres escuchar?"
             setHintTextColor(cMuted)
             setTextColor(cText)
             textSize = 15f
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT
-            background = rounded(cSurface, 16, cLine)
+            background = rounded(Color.parseColor("#151515"), 18, Color.parseColor("#333333"))
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
+        col.addView(search, lp(b = 10))
 
-        col.addView(search, lp(b = 8))
         val results = column()
-        val status = label("Busca canciones y artistas en YouTube.", 12f, cMuted)
-        col.addView(button("Buscar música") {
+        val status = label("Busca canciones, artistas o grupos.", 12f, cMuted)
+        col.addView(ghostButton("⌕   Buscar música") {
             val query = search.text.toString().trim()
             if (query.isBlank()) {
                 toast("Escribe una canción o artista.")
             } else {
-                status.text = "Buscando en YouTube…"
+                status.text = "Buscando…"
                 results.removeAllViews()
                 Thread {
                     try {
                         val found = YoutubeSearchSource().search(query)
                         runOnUiThread {
                             results.removeAllViews()
-                            status.text = if (found.isEmpty()) "No se encontraron resultados." else "${found.size} resultados de YouTube"
+                            status.text = if (found.isEmpty()) "No se encontraron resultados." else "${found.size} resultados"
                             found.forEach { item ->
                                 val row = LinearLayout(this).apply {
                                     orientation = LinearLayout.HORIZONTAL
                                     gravity = Gravity.CENTER_VERTICAL
-                                    background = ripple(rounded(cSurface, 14, cLine))
+                                    background = ripple(rounded(Color.parseColor("#171717"), 14, Color.parseColor("#303030")))
                                     setPadding(dp(10), dp(9), dp(10), dp(9))
                                     isClickable = true
                                     isFocusable = true
                                     setOnClickListener {
                                         isEnabled = false
-                                        status.text = "Preparando audio de ${item.title}…"
+                                        status.text = "Preparando audio…"
                                         Thread {
                                             try {
                                                 val audioUrl = YoutubeSearchSource().resolveAudioUrl(item.url)
@@ -784,13 +793,15 @@ class MainActivity : Activity() {
                                 item.thumbnailUrl?.let { loadImage(it, cover) }
                                 val textCol = column()
                                 textCol.addView(label(item.title, 13f, cText, true))
-                                textCol.addView(label(item.uploader, 11f, cMuted).apply { setPadding(0, dp(3), 0, 0) })
+                                textCol.addView(label(item.uploader, 11f, cMuted).apply {
+                                    setPadding(0, dp(3), 0, 0)
+                                })
                                 val duration = if (item.durationSeconds > 0) {
-                                    val mins = item.durationSeconds / 60
-                                    val secs = item.durationSeconds % 60
-                                    "%d:%02d".format(mins, secs)
+                                    "%d:%02d".format(item.durationSeconds / 60, item.durationSeconds % 60)
                                 } else "YouTube"
-                                textCol.addView(label(duration, 10f, cAccent).apply { setPadding(0, dp(3), 0, 0) })
+                                textCol.addView(label(duration, 10f, cMuted).apply {
+                                    setPadding(0, dp(3), 0, 0)
+                                })
                                 row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                                     leftMargin = dp(12)
                                 })
@@ -801,60 +812,66 @@ class MainActivity : Activity() {
                         runOnUiThread {
                             results.removeAllViews()
                             status.text = "No se pudo buscar. Intenta nuevamente."
-                            toast(e.message?.take(120) ?: "Error de búsqueda en YouTube.")
+                            toast(e.message?.take(120) ?: "Error de búsqueda.")
                         }
                     }
                 }.start()
             }
-        })
+        }.apply {
+            setTextColor(cText)
+            background = ripple(rounded(Color.parseColor("#222222"), 16, Color.parseColor("#414141")))
+        }, lp(b = 8))
         col.addView(status, lp(b = 10))
-        col.addView(results, lp(b = 16))
+        col.addView(results, lp(b = 20))
 
-
-        val hero = card().apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#392018"), Color.parseColor("#17131B"), cSurface)
-            ).apply { cornerRadius = dp(20).toFloat() }
-            addView(label("ROADMUSIC", 12f, cAccent, true).apply { letterSpacing = 0.22f })
-            addView(label("Música sin límites", 23f, cText, true).apply {
-                setPadding(0, dp(8), 0, dp(4))
+        // Se muestra únicamente una reproducción real de la sesión actual.
+        roadMusicCurrentTrack?.let { track ->
+            col.addView(label("REPRODUCIDO RECIENTEMENTE", 11f, cMuted, true).apply {
+                letterSpacing = 0.12f
+                setPadding(0, 0, 0, dp(10))
             })
-            addView(label(
-                "Un espacio independiente para descubrir música, guardar favoritos y crear tus listas.",
-                13f, cMuted
-            ))
+            val recent = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = ripple(rounded(Color.parseColor("#171717"), 16, Color.parseColor("#303030")))
+                setPadding(dp(10), dp(10), dp(12), dp(10))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { playRoadMusicTrack(track) }
+            }
+            val art = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = rounded(cSurface2, 10)
+            }
+            recent.addView(art, LinearLayout.LayoutParams(dp(62), dp(62)))
+            track.artworkUrl?.let { loadImage(it, art) }
+            val info = column()
+            info.addView(label(track.title, 14f, cText, true))
+            info.addView(label(track.artist, 12f, cMuted).apply { setPadding(0, dp(4), 0, 0) })
+            recent.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = dp(12)
+            })
+            recent.addView(label("▶", 18f, cText, true))
+            col.addView(recent, lp(b = 22))
         }
-        col.addView(hero, lp(b = 18))
 
-        col.addView(label("EXPLORAR", 12f, cAccent, true).apply {
-            letterSpacing = 0.16f
-            setPadding(0, 0, 0, dp(8))
-        })
-        val info = card()
-        info.addView(label("Búsqueda de YouTube", 17f, cText, true))
-        info.addView(label(
-            "Toca una canción para preparar su audio y reproducirlo aquí, sin abrir la aplicación de YouTube.",
-            13f, cMuted
-        ).apply { setPadding(0, dp(6), 0, 0) })
-        col.addView(info, lp(b = 16))
-
-        col.addView(label("TU BIBLIOTECA", 12f, cAccent, true).apply {
-            letterSpacing = 0.16f
-            setPadding(0, 0, 0, dp(8))
+        col.addView(label("TU BIBLIOTECA", 11f, cMuted, true).apply {
+            letterSpacing = 0.12f
+            setPadding(0, 0, 0, dp(10))
         })
         val library = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        listOf("♡  Favoritos", "▤  Playlists").forEach { title ->
+        listOf("♡" to "Favoritos", "▤" to "Playlists").forEach { (symbol, title) ->
             val tile = card().apply {
-                gravity = Gravity.CENTER
-                addView(label(title, 14f, cText, true))
-                addView(label("Próximamente", 11f, cMuted).apply { setPadding(0, dp(4), 0, 0) })
+                background = ripple(rounded(Color.parseColor("#171717"), 16, Color.parseColor("#303030")))
+                gravity = Gravity.CENTER_VERTICAL
+                addView(label(symbol, 24f, cText, true))
+                addView(label(title, 13f, cText, true).apply { setPadding(0, dp(8), 0, 0) })
             }
-            library.addView(tile, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (title.startsWith("♡")) rightMargin = dp(6) else leftMargin = dp(6)
+            library.addView(tile, LinearLayout.LayoutParams(0, dp(104), 1f).apply {
+                if (title == "Favoritos") rightMargin = dp(6) else leftMargin = dp(6)
             })
         }
         col.addView(library)
