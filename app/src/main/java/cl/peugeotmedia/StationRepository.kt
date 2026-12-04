@@ -21,17 +21,49 @@ object StationRepository {
         val cached = prefs.getString(station.id, null)
         val savedAt = prefs.getLong(station.id + "_ts", 0L)
         val fresh = cached != null && System.currentTimeMillis() - savedAt < TTL_MS
-        if (fresh && cached != null) return merge(station, parse(cached))
+        if (cached != null) {
+            // Use what we have right now; refresh in the background when it is old.
+            if (!fresh) refreshAsync(context.applicationContext, station)
+            return merge(station, parse(cached))
+        }
+        // Stations with a built-in address can start right away; the lookup warms the cache for next time.
+        if (station.knownUrls.isNotEmpty()) {
+            refreshAsync(context.applicationContext, station)
+            return merge(station, emptyList())
+        }
+        return merge(station, refresh(context, station))
+    }
 
+    private val inFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    private fun refresh(context: Context, station: Station): List<String> {
+        val prefs = context.getSharedPreferences("radio_cache", Context.MODE_PRIVATE)
         val found = fetch(station)
         if (found.isNotEmpty()) {
             prefs.edit()
                 .putString(station.id, JSONArray(found).toString())
                 .putLong(station.id + "_ts", System.currentTimeMillis())
                 .apply()
-            return merge(station, found)
         }
-        return merge(station, if (cached != null) parse(cached) else emptyList())
+        return found
+    }
+
+    private fun refreshAsync(context: Context, station: Station) {
+        if (!inFlight.add(station.id)) return
+        Thread {
+            try { refresh(context, station) } finally { inFlight.remove(station.id) }
+        }.start()
+    }
+
+    /** Looks up every station that has no fresh cache, four at a time, so the first tap on a radio starts instantly. */
+    fun prefetch(context: Context) {
+        val prefs = context.getSharedPreferences("radio_cache", Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val pending = Stations.all.filter { now - prefs.getLong(it.id + "_ts", 0L) >= TTL_MS }
+        if (pending.isEmpty()) return
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        pending.forEach { station -> pool.execute { try { refresh(context, station) } catch (_: Exception) { } } }
+        pool.shutdown()
     }
 
     private fun merge(station: Station, dynamic: List<String>): List<String> =
@@ -57,8 +89,8 @@ object StationRepository {
         for (host in hosts) {
             try {
                 val connection = URL(host + path).openConnection() as HttpURLConnection
-                connection.connectTimeout = 6000
-                connection.readTimeout = 8000
+                connection.connectTimeout = 3000
+                connection.readTimeout = 5000
                 connection.setRequestProperty("User-Agent", "OnTheRoadMedia/0.7")
                 val body = connection.inputStream.bufferedReader().use { it.readText() }
                 connection.disconnect()
