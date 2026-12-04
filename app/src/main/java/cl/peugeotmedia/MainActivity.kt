@@ -726,7 +726,7 @@ class MainActivity : Activity() {
         col.addView(search, lp(b = 8))
         val results = column()
         val status = label("Busca canciones y artistas en YouTube.", 12f, cMuted)
-        col.addView(button("Buscar en YouTube") {
+        col.addView(button("Buscar música") {
             val query = search.text.toString().trim()
             if (query.isBlank()) {
                 toast("Escribe una canción o artista.")
@@ -747,7 +747,7 @@ class MainActivity : Activity() {
                                     setPadding(dp(10), dp(9), dp(10), dp(9))
                                     isClickable = true
                                     isFocusable = true
-                                    setOnClickListener { openUri(android.net.Uri.parse(item.url)) }
+                                    setOnClickListener { toast("Resultado encontrado. La reproducción integrada requiere una fuente de audio autorizada; no se abrirá YouTube.") }
                                 }
                                 val cover = ImageView(this).apply {
                                     scaleType = ImageView.ScaleType.CENTER_CROP
@@ -807,7 +807,7 @@ class MainActivity : Activity() {
         val info = card()
         info.addView(label("Búsqueda de YouTube", 17f, cText, true))
         info.addView(label(
-            "Los resultados son informativos. Al seleccionar una canción se abrirá su página en YouTube.",
+            "Los resultados se muestran dentro de RoadMusic. No se abrirán páginas ni vídeos de YouTube. La reproducción integrada se conectará a una fuente de audio compatible.",
             13f, cMuted
         ).apply { setPadding(0, dp(6), 0, 0) })
         col.addView(info, lp(b = 16))
