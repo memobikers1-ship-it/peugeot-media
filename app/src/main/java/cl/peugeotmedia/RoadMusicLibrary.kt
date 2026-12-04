@@ -101,7 +101,7 @@ class RoadMusicLibrary(context: Context) {
         val o = readTracks().optJSONObject(id) ?: return null
         return RoadMusicTrack(
             id = id, title = o.optString("t"), artist = o.optString("a"), album = o.optString("g"),
-            artworkUrl = o.optString("i").ifBlank { null }, streamUrl = AudiusClient.streamUrl(id)
+            artworkUrl = o.optString("i").ifBlank { null }, streamUrl = id
         )
     }
 
