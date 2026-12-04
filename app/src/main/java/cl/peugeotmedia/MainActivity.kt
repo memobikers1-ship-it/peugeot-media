@@ -274,7 +274,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(16), dp(8), dp(16), dp(8))
         }
-        val names = listOf("Radios", "Spotify", "Ajustes")
+        val names = listOf("Radios", "Spotify", "RoadMusic", "Ajustes")
         tabViews = names.mapIndexed { index, name ->
             label(name, 14f, cMuted, true).apply {
                 gravity = Gravity.CENTER
@@ -512,6 +512,7 @@ class MainActivity : Activity() {
         when (tab) {
             0 -> body.addView(radiosView())
             1 -> body.addView(spotifyView())
+            2 -> body.addView(roadMusicView())
             else -> body.addView(settingsView())
         }
     }
@@ -660,6 +661,81 @@ class MainActivity : Activity() {
         }
         row.addView(star, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         return row
+    }
+
+    // ---------- RoadMusic ----------
+
+    private fun roadMusicView(): View {
+        val col = column()
+        col.addView(label("RoadMusic", 28f, cText, true))
+        col.addView(label("Tu música para el camino", 14f, cMuted).apply {
+            setPadding(0, dp(2), 0, dp(16))
+        })
+
+        val search = EditText(this).apply {
+            hint = "Buscar canciones o artistas"
+            setHintTextColor(cMuted)
+            setTextColor(cText)
+            textSize = 15f
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT
+            background = rounded(cSurface, 16, cLine)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        col.addView(search, lp(b = 16))
+
+        val hero = card().apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#392018"), Color.parseColor("#17131B"), cSurface)
+            ).apply { cornerRadius = dp(20).toFloat() }
+            addView(label("ROADMUSIC", 12f, cAccent, true).apply { letterSpacing = 0.22f })
+            addView(label("Música sin límites", 23f, cText, true).apply {
+                setPadding(0, dp(8), 0, dp(4))
+            })
+            addView(label(
+                "Un espacio independiente para descubrir música, guardar favoritos y crear tus listas.",
+                13f, cMuted
+            ))
+        }
+        col.addView(hero, lp(b = 18))
+
+        col.addView(label("EXPLORAR", 12f, cAccent, true).apply {
+            letterSpacing = 0.16f
+            setPadding(0, 0, 0, dp(8))
+        })
+        val info = card()
+        info.addView(label("Catálogo de música", 17f, cText, true))
+        info.addView(label(
+            "La interfaz de RoadMusic ya está preparada. La búsqueda y reproducción se conectarán cuando terminemos de integrar y verificar una fuente de audio compatible.",
+            13f, cMuted
+        ).apply { setPadding(0, dp(6), 0, dp(12)) })
+        info.addView(label(
+            "No se ha activado todavía la extracción de audio de YouTube ni se simularán canciones o resultados.",
+            12f, cMuted
+        ))
+        col.addView(info, lp(b = 16))
+
+        col.addView(label("TU BIBLIOTECA", 12f, cAccent, true).apply {
+            letterSpacing = 0.16f
+            setPadding(0, 0, 0, dp(8))
+        })
+        val library = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        listOf("♡  Favoritos", "▤  Playlists").forEach { title ->
+            val tile = card().apply {
+                gravity = Gravity.CENTER
+                addView(label(title, 14f, cText, true))
+                addView(label("Próximamente", 11f, cMuted).apply { setPadding(0, dp(4), 0, 0) })
+            }
+            library.addView(tile, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (title.startsWith("♡")) rightMargin = dp(6) else leftMargin = dp(6)
+            })
+        }
+        col.addView(library)
+        return scroll(col)
     }
 
     // ---------- Spotify ----------
