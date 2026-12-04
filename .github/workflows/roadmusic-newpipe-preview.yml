@@ -1,5 +1,4 @@
-name: RoadMusic NewPipe 0.9.37 preview APK
-# Registered on the default branch for Actions discovery
+name: RoadMusic NewPipe 0.9.38 APK and in-app update
 
 on:
   workflow_dispatch:
@@ -8,7 +7,7 @@ on:
       - roadmusic-newpipe-0.9.37
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -27,6 +26,8 @@ jobs:
           gradle-version: '8.9'
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
       - name: Download Spotify App Remote SDK dependency
         run: |
           mkdir -p app/libs
@@ -36,7 +37,28 @@ jobs:
       - name: Upload preview APK
         uses: actions/upload-artifact@v4
         with:
-          name: roadmusic-newpipe-0.9.37-debug
+          name: roadmusic-newpipe-0.9.38-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Decode release signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || (echo "Missing ANDROID_KEYSTORE_BASE64 secret" && exit 1)
+          echo "$KEYSTORE_BASE64" | base64 --decode > app/release-key.jks
+      - name: Build signed release APK
+        env:
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle :app:assembleRelease
+      - name: Publish in-app update release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.9.38
+          name: ON THE ROAD MEDIA v0.9.38
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          make_latest: true
+          files: app/build/outputs/apk/release/app-release.apk
