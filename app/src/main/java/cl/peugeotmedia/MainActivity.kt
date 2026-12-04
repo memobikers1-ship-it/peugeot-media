@@ -955,15 +955,43 @@ class MainActivity : Activity() {
             col.addView(label("Lista de reproducción  ·  \${details.playlist.uploader}  ·  \${details.tracks.size} canciones  ·  \${rmPlaylistDuration(details.tracks)}", 13f, cMuted).apply {
                 gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(dp(12), dp(8), dp(12), dp(16))
             })
-            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-            actions.addView(rmChip("▶  Reproducir", true) {
-                details.tracks.firstOrNull()?.let { rmPlay(rmTrackFromYoutube(it)) }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            actions.addView(rmChip("↻  Aleatorio", false) {
-                if (details.tracks.isNotEmpty()) rmPlay(rmTrackFromYoutube(details.tracks.random()))
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
-            col.addView(actions, lp(b = 16))
             val tracks = details.tracks.map { rmTrackFromYoutube(it) }
+            val actions = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(4), dp(8), dp(14))
+            }
+            fun playlistAction(symbol: String, description: String, onClick: () -> Unit): TextView =
+                label(symbol, 22f, cText, true).apply {
+                    gravity = Gravity.CENTER
+                    contentDescription = description
+                    background = ripple(rounded(cSurface, 50))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { onClick() }
+                }
+            actions.addView(playlistAction("▣+", "Guardar playlist en biblioteca") {
+                if (tracks.isNotEmpty()) {
+                    val base = details.playlist.title.trim().ifBlank { "Playlist de YouTube" }
+                    var name = base
+                    var suffix = 2
+                    while (name in rmLibrary.playlistNames()) { name = "$base ($suffix)"; suffix++ }
+                    rmLibrary.savePlaylist(name, tracks.map { it.id })
+                    tracks.forEach { rmLibrary.rememberTrack(it) }
+                    toast("Playlist guardada en tu biblioteca")
+                }
+            }, LinearLayout.LayoutParams(dp(58), dp(58)).apply { rightMargin = dp(12) })
+            actions.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            actions.addView(playlistAction("⤨", "Reproducir playlist en aleatorio") {
+                if (tracks.isNotEmpty()) rmPlayRemotePlaylist(tracks.shuffled())
+            }, LinearLayout.LayoutParams(dp(58), dp(58)).apply { rightMargin = dp(12) })
+            actions.addView(PlayPauseView(this).apply {
+                setColors(Color.WHITE, rmAccent)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { if (tracks.isNotEmpty()) rmPlayRemotePlaylist(tracks) }
+            }, LinearLayout.LayoutParams(dp(70), dp(70)))
+            col.addView(actions, lp(b = 8))
             tracks.forEach { track -> col.addView(rmTrackRow(track, tracks), lp(b = 8)) }
             return
         }
@@ -1115,6 +1143,42 @@ class MainActivity : Activity() {
                 val n = input.text.toString().trim()
                 if (n.isNotEmpty()) { rmLibrary.savePlaylist(n, emptyList()); rmRefresh() }
             }.setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun rmPlayRemotePlaylist(tracks: List<RoadMusicTrack>) {
+        if (tracks.isEmpty()) return
+        toast("Preparando playlist…")
+        Thread {
+            try {
+                val extractor = YoutubeSearchSource()
+                val playable = tracks.map { track ->
+                    val audioUrl = extractor.resolveAudioUrl(track.id)
+                    track.copy(streamUrl = audioUrl)
+                }
+                runOnUiThread {
+                    val c = controller
+                    if (c == null) {
+                        toast("Conectando el reproductor. Intenta de nuevo.")
+                        return@runOnUiThread
+                    }
+                    try {
+                        pauseSpotifyQuietly()
+                        roadMusicCurrentTrack = playable.first()
+                        source = "roadmusic"
+                        c.setMediaItems(playable.map { it.toMediaItem() }, 0, 0L)
+                        c.prepare()
+                        c.play()
+                        playable.forEach { rmLibrary.addRecent(it) }
+                        updateMini()
+                        toast("Playlist lista")
+                    } catch (e: Exception) {
+                        toast(e.message ?: "No se pudo reproducir la playlist.")
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { toast(e.message?.take(140) ?: "No se pudo preparar la playlist.") }
+            }
+        }.start()
     }
 
     private fun rmPlay(t: RoadMusicTrack) {
