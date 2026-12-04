@@ -43,7 +43,7 @@ data class RoadMusicTrack(
             }
             .build()
         return MediaItem.Builder()
-            .setMediaId("roadmusic:$id")
+            .setMediaId("roadmusic:track:$id")
             .setUri(uri)
             .setMediaMetadata(metadata)
             .build()
