@@ -2016,6 +2016,15 @@ class MainActivity : Activity() {
             if (code == 404) {
                 var device = spotify.devices().firstOrNull()
                 if (device == null) {
+                    // First try to wake Spotify quietly (no screen switch).
+                    runOnUiThread { wakeSpotifyQuietly() }
+                    for (i in 0 until 4) {
+                        try { Thread.sleep(1500) } catch (_: InterruptedException) { }
+                        device = spotify.devices().firstOrNull()
+                        if (device != null) break
+                    }
+                }
+                if (device == null) {
                     runOnUiThread {
                         toast("Abriendo Spotify para activar el reproductor…")
                         openSpotifyUri(uri)
@@ -2056,6 +2065,23 @@ class MainActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    /** Starts Spotify's background media service (the one Android Auto uses) so the app wakes up without taking the screen. Best effort. */
+    private fun wakeSpotifyQuietly() {
+        try {
+            val probe = Intent("android.media.browse.MediaBrowserService").setPackage("com.spotify.music")
+            val info = packageManager.queryIntentServices(probe, 0).firstOrNull()?.serviceInfo ?: return
+            val component = android.content.ComponentName(info.packageName, info.name)
+            var browser: android.media.browse.MediaBrowser? = null
+            val callback = object : android.media.browse.MediaBrowser.ConnectionCallback() {
+                override fun onConnected() { playerHandler.postDelayed({ try { browser?.disconnect() } catch (_: Exception) { } }, 12000) }
+                override fun onConnectionFailed() { try { browser?.disconnect() } catch (_: Exception) { } }
+            }
+            browser = android.media.browse.MediaBrowser(this, component, callback, null)
+            browser.connect()
+            playerHandler.postDelayed({ try { browser.disconnect() } catch (_: Exception) { } }, 15000)
+        } catch (_: Exception) { }
     }
 
     private fun showSpotifyProblem(message: String) {
