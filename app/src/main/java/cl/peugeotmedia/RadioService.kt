@@ -361,7 +361,7 @@ class RadioService : MediaLibraryService() {
     /** Tab icons (white glyph) for the root tabs, coloured covers for the folders inside them. */
     private fun folderArt(id: String): ByteArray? = when (id) {
         ROOT_ID -> null
-        FAVS_ID -> CarArt.png(CarArt.STAR, true, 0xFFFFB020.toInt())
+        FAVS_ID -> CarArt.png(CarArt.STAR, false, 0)
         ALL_RADIOS_ID, RADIOS_ID -> CarArt.png(CarArt.RADIO, false, 0)
         RM_ID -> CarArt.png(CarArt.NOTE, false, 0)
         SPOTIFY_ID -> CarArt.png(CarArt.SPOTIFY, false, 0)
@@ -511,6 +511,7 @@ class RadioService : MediaLibraryService() {
             when (parentId) {
                 ROOT_ID -> {
                     val items = listOf(
+                        folder(FAVS_ID, "Radios favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()),
                         folder(ALL_RADIOS_ID, "Radios", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()),
                         folder(RM_ID, "RoadMusic", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
                         folder(SPOTIFY_ID, "Spotify", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
@@ -539,13 +540,12 @@ class RadioService : MediaLibraryService() {
                 }
                 ALL_RADIOS_ID -> {
                     val favoriteIds = Favorites.all(this@RadioService)
-                    val items = listOf(folder(FAVS_ID, "Radios favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras())) +
-                        Stations.all.map { station ->
-                            val item = stationItem(station)
-                            if (station.id !in favoriteIds) item else item.buildUpon().setMediaMetadata(
-                                item.mediaMetadata.buildUpon().setTitle("★ " + station.name).build()
-                            ).build()
-                        }
+                    val items = Stations.all.map { station ->
+                        val item = stationItem(station)
+                        if (station.id !in favoriteIds) item else item.buildUpon().setMediaMetadata(
+                            item.mediaMetadata.buildUpon().setTitle("★ " + station.name).build()
+                        ).build()
+                    }
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 RM_ID -> {
