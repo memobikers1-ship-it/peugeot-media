@@ -505,11 +505,22 @@ class RadioService : MediaLibraryService() {
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 RADIOS_ID -> {
-                    // Compact list entries for the two radio destinations.
-                    val listHints = listExtras()
-                    val items = listOf(
-                        folder(FAVS_ID, "★ Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, Bundle(listHints)),
-                        folder(ALL_RADIOS_ID, "Radios", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, Bundle(listHints))
+                    // Show saved stations directly as playable rows (no folder tile),
+                    // and keep the complete station catalogue inside one Radios folder.
+                    val favoriteIds = Favorites.all(this@RadioService)
+                    val favoriteRows = Stations.all.filter { it.id in favoriteIds }.map { station ->
+                        val item = stationItem(station)
+                        item.buildUpon().setMediaMetadata(
+                            item.mediaMetadata.buildUpon()
+                                .setTitle("★ " + (item.mediaMetadata.title ?: station.name))
+                                .build()
+                        ).build()
+                    }
+                    val items = favoriteRows + folder(
+                        ALL_RADIOS_ID,
+                        "Radios",
+                        MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS,
+                        listExtras()
                     )
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
