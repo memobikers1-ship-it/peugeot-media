@@ -55,8 +55,8 @@ object Logos {
     private fun download(context: Context, station: Station, url: String): Boolean {
         try {
             val connection = URL(url).openConnection() as HttpURLConnection
-            connection.connectTimeout = 4000
-            connection.readTimeout = 6000
+            connection.connectTimeout = 3000
+            connection.readTimeout = 4000
             connection.setRequestProperty("User-Agent", "Mozilla/5.0 OnTheRoadMedia")
             connection.instanceFollowRedirects = true
             val bytes = connection.inputStream.use { it.readBytes() }
@@ -64,7 +64,7 @@ object Logos {
             if (bytes.isEmpty() || bytes.size > 3_000_000) return false
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth < 32 || bounds.outHeight < 32) return false
+            if (bounds.outWidth < 24 || bounds.outHeight < 24) return false
             var sample = 1
             while (bounds.outWidth / (sample * 2) >= SIZE) sample *= 2
             val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
@@ -94,9 +94,9 @@ object Logos {
     fun prefetchAll(context: Context) {
         val pending = Stations.all.filter { !file(context, it).exists() && StationRepository.icons(context, it).isNotEmpty() }
         if (pending.isEmpty()) return
-        val pool = Executors.newFixedThreadPool(4)
+        val pool = Executors.newFixedThreadPool(8)
         pending.forEach { station -> pool.execute { ensure(context, station) } }
         pool.shutdown()
-        pool.awaitTermination(90, TimeUnit.SECONDS)
+        pool.awaitTermination(150, TimeUnit.SECONDS)
     }
 }

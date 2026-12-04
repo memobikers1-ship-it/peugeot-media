@@ -56,6 +56,7 @@ object StationRepository {
         val cached = if (json == null) emptyList() else parse(json).filter { it.startsWith("http") }
         val d = Stations.DOMAINS[station.id]
         val extra = if (d == null) emptyList() else listOf(
+            "https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://" + d + "&size=256",
             "https://www." + d + "/apple-touch-icon.png",
             "https://" + d + "/apple-touch-icon.png",
             "https://www.google.com/s2/favicons?sz=256&domain=" + d,

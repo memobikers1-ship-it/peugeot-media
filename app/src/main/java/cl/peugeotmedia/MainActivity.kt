@@ -325,6 +325,9 @@ class MainActivity : Activity() {
         connectController()
         Thread {
             try {
+                // Primero los logos que salen del sitio web de cada radio (no dependen del directorio).
+                Logos.prefetchAll(applicationContext)
+                runOnUiThread { refreshRadioList(); if (source.isNotEmpty()) updateMini() }
                 StationRepository.prefetch(applicationContext)
                 Logos.prefetchAll(applicationContext)
                 runOnUiThread { refreshRadioList(); if (source.isNotEmpty()) updateMini() }
