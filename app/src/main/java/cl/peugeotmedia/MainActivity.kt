@@ -736,6 +736,7 @@ class MainActivity : Activity() {
     // ---------- RoadMusic (NewPipe) ----------
 
     private val rmLibrary by lazy { RoadMusicLibrary(this) }
+    private val rmAccent = Color.parseColor("#8066FF")
     private var rmSection = 0          // 0 Inicio, 1 Buscar, 2 Biblioteca
     private var rmGenre: String? = null
     private var rmQuery = ""
@@ -752,28 +753,23 @@ class MainActivity : Activity() {
             2 -> "Tu biblioteca"
             else -> if (hour < 12) "Buenos días" else if (hour < 20) "Buenas tardes" else "Buenas noches"
         }
-        col.addView(label(title, 28f, cText, true))
-        col.addView(label("Música desde NewPipe", 12f, cMuted).apply { setPadding(0, dp(2), 0, dp(12)) })
+        col.addView(label(title, 27f, cText, true))
+        col.addView(label("Descubre música para cada camino", 12f, cMuted).apply { setPadding(0, dp(3), 0, dp(14)) })
 
-        // Navegación interna
         val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf("Inicio", "Buscar", "Biblioteca").forEachIndexed { i, n ->
             val sel = i == rmSection
-            nav.addView(
-                label(n, 13f, if (sel) cOnAccent else cText, true).apply {
-                    gravity = Gravity.CENTER
-                    background = ripple(rounded(if (sel) cAccent else cSurface, 20, if (sel) null else cLine))
-                    setPadding(0, dp(10), 0, dp(10))
-                    isClickable = true
-                    setOnClickListener { rmSection = i; rmPlaylist = null; rmRefresh() }
-                },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (i > 0) leftMargin = dp(6)
-                }
-            )
+            nav.addView(label(n, 13f, if (sel) Color.WHITE else cMuted, true).apply {
+                gravity = Gravity.CENTER
+                background = ripple(rounded(if (sel) rmAccent else cSurface, 20, if (sel) null else cLine))
+                setPadding(0, dp(11), 0, dp(11))
+                isClickable = true
+                setOnClickListener { rmSection = i; rmPlaylist = null; rmRefresh() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (i > 0) leftMargin = dp(7)
+            })
         }
-        col.addView(nav, lp(b = 14))
-
+        col.addView(nav, lp(b = 15))
         when (rmSection) {
             1 -> rmSearchSection(col)
             2 -> rmLibrarySection(col)
@@ -782,64 +778,71 @@ class MainActivity : Activity() {
         return scroll(col)
     }
 
-    private fun rmSectionTitle(t: String) = label(t, 18f, cText, true).apply { setPadding(0, dp(10), 0, dp(8)) }
+    private fun rmSectionTitle(t: String) = label(t, 19f, cText, true).apply { setPadding(0, dp(16), 0, dp(9)) }
 
     private fun rmChip(text: String, selected: Boolean, onClick: () -> Unit): TextView =
-        label(text, 12f, if (selected) cOnAccent else cText, true).apply {
-            background = ripple(rounded(if (selected) cAccent else cSurface, 18, if (selected) null else cLine))
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+        label(text, 12f, if (selected) Color.WHITE else cText, true).apply {
+            background = ripple(rounded(if (selected) rmAccent else cSurface, 18, if (selected) null else cLine))
+            setPadding(dp(14), dp(9), dp(14), dp(9))
             isClickable = true
             setOnClickListener { onClick() }
         }
 
     private fun rmHomeSection(col: LinearLayout) {
+        col.addView(rmSectionTitle("Explora tus estilos"))
         val tiles = listOf(
-            Triple("Rock", "Rock", true), Triple("Para manejar", "Pop", true), Triple("Chill", "Lo-Fi", true),
-            Triple("Electrónica", "Electronic", true), Triple("Mis favoritas", "", false), Triple("Recientes", "", false)
+            Triple("🎸  Rock", "Rock", true), Triple("🎤  Pop", "Pop", true),
+            Triple("🌙  Chill", "Lo-Fi", true), Triple("⚡  Electrónica", "Electronic", true),
+            Triple("♥  Mis favoritas", "", false), Triple("◷  Recientes", "", false)
         )
         tiles.chunked(2).forEach { pair ->
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             pair.forEachIndexed { i, (name, genre, isGenre) ->
-                val sel = isGenre && rmGenre == genre
-                r.addView(
-                    label(name, 14f, if (sel) cOnAccent else cText, true).apply {
-                        gravity = Gravity.CENTER_VERTICAL
-                        background = ripple(rounded(if (sel) cAccent else cSurface, 14, cLine))
-                        setPadding(dp(14), dp(18), dp(14), dp(18))
-                        isClickable = true
-                        setOnClickListener {
-                            if (isGenre) { rmGenre = if (rmGenre == genre) null else genre }
-                            else { rmSection = 2; rmLibTab = if (name == "Recientes") 0 else 1 }
-                            rmRefresh()
-                        }
-                    },
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) leftMargin = dp(8) }
-                )
+                val selected = isGenre && rmGenre == genre
+                r.addView(label(name, 14f, cText, true).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = ripple(rounded(if (selected) Color.parseColor("#292344") else cSurface, 15, if (selected) rmAccent else cLine))
+                    setPadding(dp(13), dp(18), dp(10), dp(18))
+                    isClickable = true
+                    setOnClickListener {
+                        if (isGenre) { rmGenre = if (rmGenre == genre) null else genre; rmSection = 0 }
+                        else { rmSection = 2; rmLibTab = if (name.contains("Recientes")) 0 else 1 }
+                        rmRefresh()
+                    }
+                }, LinearLayout.LayoutParams(0, dp(62), 1f).apply { if (i > 0) leftMargin = dp(8) })
             }
             col.addView(r, lp(b = 8))
         }
 
-        val recents = rmLibrary.recents()
-        if (recents.isNotEmpty()) {
-            col.addView(rmSectionTitle("Escuchado recientemente"))
+        val recent = rmLibrary.recents()
+        if (recent.isNotEmpty()) {
+            col.addView(rmSectionTitle("Reproducido recientemente"))
             val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            recents.take(12).forEach { t ->
+            recent.take(12).forEach { t ->
                 val item = column().apply { isClickable = true; setOnClickListener { rmPlay(t) } }
                 val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = rounded(cSurface2, 12) }
-                item.addView(cover, LinearLayout.LayoutParams(dp(120), dp(120)))
+                item.addView(cover, LinearLayout.LayoutParams(dp(142), dp(142)))
                 t.artworkUrl?.let { loadImage(it, cover) }
-                item.addView(label(t.title, 12f, cText, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(6), 0, 0) },
-                    LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT))
+                item.addView(label(t.title, 12f, cText, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(7), 0, 0) },
+                    LinearLayout.LayoutParams(dp(142), ViewGroup.LayoutParams.WRAP_CONTENT))
                 item.addView(label(t.artist, 11f, cMuted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END },
-                    LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT))
+                    LinearLayout.LayoutParams(dp(142), ViewGroup.LayoutParams.WRAP_CONTENT))
                 row.addView(item, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(10) })
             }
             hs.addView(row)
-            col.addView(hs, lp(b = 6))
+            col.addView(hs, lp(b = 5))
         }
 
-        col.addView(rmSectionTitle(if (rmGenre == null) "Hecho para ti" else "Lo más escuchado · ${rmGenre}"))
+        col.addView(rmSectionTitle("Descubre más"))
+        val discover = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Álbumes" to "full album rock music", "Artistas" to "popular rock artists").forEach { (name, q) ->
+            discover.addView(rmChip(name, false) { rmQuery = q; rmSection = 1; rmRefresh() },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (name == "Artistas") leftMargin = dp(8) })
+        }
+        col.addView(discover, lp(b = 8))
+
+        col.addView(rmSectionTitle(if (rmGenre == null) "Hecho para ti" else "Lo más escuchado · $rmGenre"))
         val list = column()
         val status = label("Cargando música…", 12f, cMuted)
         col.addView(status, lp(b = 6))
@@ -990,7 +993,7 @@ class MainActivity : Activity() {
         textCol.addView(label(t.title, 13f, cText, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
         textCol.addView(label(t.artist, 11f, cMuted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, 0) })
         row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(12) })
-        val heart = label(if (rmLibrary.isFavorite(t.id)) "♥" else "♡", 22f, if (rmLibrary.isFavorite(t.id)) cAccent else cMuted).apply {
+        val heart = label(if (rmLibrary.isFavorite(t.id)) "♥" else "♡", 22f, if (rmLibrary.isFavorite(t.id)) rmAccent else cMuted).apply {
             setPadding(dp(10), dp(4), dp(6), dp(4))
             isClickable = true
         }
@@ -999,7 +1002,7 @@ class MainActivity : Activity() {
             rmLibrary.rememberTrack(t)
             rmLibrary.setFavorite(t.id, now)
             heart.text = if (now) "♥" else "♡"
-            heart.setTextColor(if (now) cAccent else cMuted)
+            heart.setTextColor(if (now) rmAccent else cMuted)
         }
         row.addView(heart)
         return row
