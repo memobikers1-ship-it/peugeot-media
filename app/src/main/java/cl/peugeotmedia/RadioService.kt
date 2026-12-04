@@ -8,6 +8,10 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
@@ -68,15 +72,19 @@ class RadioService : MediaLibraryService() {
                 exo.setAudioAttributes(radioAttributes, !spotify)
                 exo.repeatMode = if (spotify) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
                 exo.volume = if (spotify) 0f else 1f
+                if (spotify) startPolling()
             }
         })
         val player = RemotePlayer(exo)
+        remotePlayer = player
         librarySession = MediaLibrarySession.Builder(this, player, LibraryCallback()).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = librarySession
 
     override fun onDestroy() {
+        closed = true
+        mainHandler.removeCallbacksAndMessages(null)
         librarySession?.let {
             it.player.release()
             it.release()
@@ -89,11 +97,35 @@ class RadioService : MediaLibraryService() {
     private val itemCache = ConcurrentHashMap<String, MediaItem>()
 
     private fun isSpotifyId(id: String?): Boolean =
-        id != null && (id.startsWith(SP_PREFIX) || id.startsWith(TRACK_PREFIX))
+        id != null && (id.startsWith(SP_PREFIX) || id.startsWith(TRACK_PREFIX) ||
+            id.startsWith(PC_PREFIX) || id.startsWith(PU_PREFIX))
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var remotePlayer: RemotePlayer? = null
+    private var polling = false
+    private var closed = false
+
+    /** While a Spotify item is current, ask Spotify every few seconds what it is really playing. */
+    private fun startPolling() {
+        if (polling) return
+        polling = true
+        val tick = object : Runnable {
+            override fun run() {
+                val remote = remotePlayer
+                if (closed || remote == null || !remote.isOnSpotify()) { polling = false; return }
+                executor.execute {
+                    val state = try { SpotifyClient(this@RadioService).currentPlayback() } catch (_: Exception) { null }
+                    mainHandler.post { if (!closed) remotePlayer?.applyState(state) }
+                }
+                mainHandler.postDelayed(this, 3000)
+            }
+        }
+        mainHandler.postDelayed(tick, 1500)
+    }
 
     /** The silent stand-in the player "plays" while the real music is in the Spotify app. */
     private fun spotifyPlaceholder(id: String): MediaItem {
-        val found: MediaMetadata? = if (id.startsWith(TRACK_PREFIX)) {
+        val found: MediaMetadata? = if (!id.startsWith(SP_PREFIX)) {
             itemCache[id]?.mediaMetadata
         } else {
             itemCache[PL_PREFIX + id.removePrefix(SP_PREFIX)]?.mediaMetadata
@@ -109,7 +141,71 @@ class RadioService : MediaLibraryService() {
 
     /** Wraps the real player: for Spotify items, play/pause/next/previous are sent to the Spotify app. */
     private inner class RemotePlayer(private val exo: ExoPlayer) : ForwardingPlayer(exo) {
+        private var spDuration = C.TIME_UNSET
+        private var spPosition = 0L
+        private var spPositionAt = 0L
+        private var spPlaying = false
+        private var lastCommandAt = 0L
+
+        fun isOnSpotify(): Boolean = onSpotify()
         private fun onSpotify() = isSpotifyId(exo.currentMediaItem?.mediaId)
+
+        private fun spotifyPosition(): Long {
+            val now = if (spPlaying) SystemClock.elapsedRealtime() - spPositionAt else 0L
+            val pos = spPosition + now
+            return if (spDuration > 0) pos.coerceAtMost(spDuration) else pos
+        }
+
+        override fun getDuration(): Long = if (onSpotify() && spDuration > 0) spDuration else super.getDuration()
+        override fun getContentDuration(): Long = if (onSpotify() && spDuration > 0) spDuration else super.getContentDuration()
+        override fun getCurrentPosition(): Long = if (onSpotify()) spotifyPosition() else super.getCurrentPosition()
+        override fun getContentPosition(): Long = if (onSpotify()) spotifyPosition() else super.getContentPosition()
+        override fun getBufferedPosition(): Long = if (onSpotify()) spotifyPosition() else super.getBufferedPosition()
+
+        /** Called on the main thread with Spotify's real player state. */
+        fun applyState(state: JSONObject?) {
+            if (state == null || !onSpotify()) return
+            val item = state.optJSONObject("item")
+            if (item != null) {
+                val duration = item.optLong("duration_ms", -1L)
+                spDuration = if (duration > 0) duration else C.TIME_UNSET
+                val name = item.optString("name")
+                val artists = item.optJSONArray("artists")
+                val artistNames = if (artists == null) "" else
+                    (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.optString("name") }.joinToString(", ")
+                val images = item.optJSONObject("album")?.optJSONArray("images")
+                val image = if (images != null && images.length() > 0) images.optJSONObject(images.length() / 2)?.optString("url") else null
+                val current = exo.currentMediaItem
+                if (current != null && name.isNotEmpty() && current.mediaMetadata.title?.toString() != name) {
+                    val meta = MediaMetadata.Builder()
+                        .setTitle(name)
+                        .setArtist(artistNames)
+                        .setSubtitle(artistNames)
+                        .setIsBrowsable(false)
+                        .setIsPlayable(true)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                        .apply { if (!image.isNullOrEmpty()) setArtworkUri(Uri.parse(image)) }
+                        .build()
+                    exo.replaceMediaItem(exo.currentMediaItemIndex, current.buildUpon().setMediaMetadata(meta).build())
+                }
+            }
+            spPosition = state.optLong("progress_ms", 0L)
+            spPositionAt = SystemClock.elapsedRealtime()
+            spPlaying = state.optBoolean("is_playing", false)
+            if (SystemClock.elapsedRealtime() - lastCommandAt > 5000) {
+                if (!spPlaying && exo.playWhenReady) exo.pause()
+                if (spPlaying && !exo.playWhenReady) exo.play()
+            }
+        }
+
+        /** A new Spotify song or playlist was requested. */
+        fun resetSpotify() {
+            spDuration = C.TIME_UNSET
+            spPosition = 0L
+            spPositionAt = SystemClock.elapsedRealtime()
+            spPlaying = true
+            lastCommandAt = SystemClock.elapsedRealtime()
+        }
 
         private fun spotifyCall(block: (SpotifyClient) -> Unit) {
             executor.execute { try { block(SpotifyClient(this@RadioService)) } catch (_: Exception) { } }
@@ -129,29 +225,37 @@ class RadioService : MediaLibraryService() {
         override fun isCommandAvailable(command: Int): Boolean = availableCommands.contains(command)
 
         override fun play() {
-            if (onSpotify()) spotifyCall { it.resume() }
+            if (onSpotify()) {
+                lastCommandAt = SystemClock.elapsedRealtime()
+                spPosition = spotifyPosition(); spPositionAt = lastCommandAt; spPlaying = true
+                spotifyCall { it.resume() }
+            }
             super.play()
         }
 
         override fun pause() {
-            if (onSpotify()) spotifyCall { it.pause() }
+            if (onSpotify()) {
+                lastCommandAt = SystemClock.elapsedRealtime()
+                spPosition = spotifyPosition(); spPositionAt = lastCommandAt; spPlaying = false
+                spotifyCall { it.pause() }
+            }
             super.pause()
         }
 
         override fun seekToNext() {
-            if (onSpotify()) spotifyCall { it.next() } else super.seekToNext()
+            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.next() } } else super.seekToNext()
         }
 
         override fun seekToNextMediaItem() {
-            if (onSpotify()) spotifyCall { it.next() } else super.seekToNextMediaItem()
+            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.next() } } else super.seekToNextMediaItem()
         }
 
         override fun seekToPrevious() {
-            if (onSpotify()) spotifyCall { it.previous() } else super.seekToPrevious()
+            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.previous() } } else super.seekToPrevious()
         }
 
         override fun seekToPreviousMediaItem() {
-            if (onSpotify()) spotifyCall { it.previous() } else super.seekToPreviousMediaItem()
+            if (onSpotify()) { lastCommandAt = SystemClock.elapsedRealtime(); spotifyCall { it.previous() } } else super.seekToPreviousMediaItem()
         }
     }
 
@@ -204,7 +308,7 @@ class RadioService : MediaLibraryService() {
         })
         .build()
 
-    private fun folder(id: String, title: String, type: Int): MediaItem = MediaItem.Builder()
+    private fun folder(id: String, title: String, type: Int, extras: Bundle? = if (id == ROOT_ID) null else gridExtras()): MediaItem = MediaItem.Builder()
         .setMediaId(id)
         .setMediaMetadata(
             MediaMetadata.Builder()
@@ -212,7 +316,7 @@ class RadioService : MediaLibraryService() {
                 .setIsBrowsable(true)
                 .setIsPlayable(false)
                 .setMediaType(type)
-                .setExtras(if (id == ROOT_ID) null else gridExtras())
+                .setExtras(extras)
                 .build()
         )
         .build()
@@ -274,18 +378,20 @@ class RadioService : MediaLibraryService() {
         )
         .build()
 
-    /** Tells the phone's Spotify to play a playlist, optionally from one song (the audio comes from the Spotify app). Blocking. */
-    private fun playOnSpotify(playlistId: String, trackUri: String? = null) {
+    /** Tells the phone's Spotify to play a playlist/album, a song of it, or a single song. Blocking. */
+    private fun playOnSpotify(contextUri: String, offsetTrack: String? = null, trackOnly: Boolean = false) {
         val spotify = SpotifyClient(this)
         if (!spotify.isConnected) return
-        val uri = "spotify:playlist:$playlistId"
-        var code = spotify.playContext(uri, trackUri)
+        fun send(device: String?): Int =
+            if (trackOnly) spotify.playItem(contextUri, "track", device)
+            else spotify.playContext(contextUri, offsetTrack, device)
+        var code = send(null)
         if (code != 404) return
         var device = spotify.devices().firstOrNull()
         if (device == null) {
             try {
                 startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+                    Intent(Intent.ACTION_VIEW, Uri.parse(contextUri))
                         .setPackage("com.spotify.music")
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
@@ -299,13 +405,33 @@ class RadioService : MediaLibraryService() {
         if (device != null) {
             spotify.transfer(device)
             try { Thread.sleep(700) } catch (_: InterruptedException) { }
-            code = spotify.playContext(uri, trackUri, device)
+            code = send(device)
             if (code == 404) {
                 try { Thread.sleep(1500) } catch (_: InterruptedException) { }
-                spotify.playContext(uri, trackUri, device)
+                send(device)
             }
         }
     }
+
+    private fun mediaItemFor(prefix: String, item: SpotifySearchItem): MediaItem = MediaItem.Builder()
+        .setMediaId(prefix + item.uri)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(item.name)
+                .setSubtitle(item.subtitle)
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setMediaType(
+                    when (item.type) {
+                        "album" -> MediaMetadata.MEDIA_TYPE_ALBUM
+                        "playlist" -> MediaMetadata.MEDIA_TYPE_PLAYLIST
+                        else -> MediaMetadata.MEDIA_TYPE_MUSIC
+                    }
+                )
+                .apply { item.imageUrl?.let { setArtworkUri(Uri.parse(it)) } }
+                .build()
+        )
+        .build()
 
     private fun resolve(item: MediaItem): MediaItem {
         val station = Stations.byId(item.mediaId) ?: return item
@@ -353,10 +479,33 @@ class RadioService : MediaLibraryService() {
                             } else {
                                 val lists = spotify.playlists()
                                 if (lists.isEmpty()) listOf(noticeItem("No hay playlists en tu cuenta"))
-                                else lists.map { playlistItem(it).also { item -> itemCache[item.mediaId] = item } }
+                                else listOf(
+                                    folder(RECENT_ID, "Música reciente", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
+                                    folder(SONGS_ID, "Canciones recientes", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
+                                        Bundle().apply {
+                                            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 1)
+                                            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1)
+                                        })
+                                ) + lists.map { playlistItem(it).also { item -> itemCache[item.mediaId] = item } }
                             }
                         } catch (e: Exception) {
                             listOf(noticeItem("No se pudieron cargar las playlists"))
+                        }
+                        future.set(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+                    }
+                    return future
+                }
+                RECENT_ID, SONGS_ID -> {
+                    val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+                    executor.execute {
+                        val items: List<MediaItem> = try {
+                            val spotify = SpotifyClient(this@RadioService)
+                            val list = if (parentId == RECENT_ID) spotify.recentlyPlayedMedia().map { mediaItemFor(PC_PREFIX, it) }
+                                       else spotify.recentlyPlayed().map { mediaItemFor(PU_PREFIX, it) }
+                            list.forEach { itemCache[it.mediaId] = it }
+                            if (list.isEmpty()) listOf(noticeItem("Todavía no hay nada reciente")) else list
+                        } catch (e: Exception) {
+                            listOf(noticeItem("No se pudo cargar lo reciente"))
                         }
                         future.set(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                     }
@@ -393,7 +542,7 @@ class RadioService : MediaLibraryService() {
             if (mediaId == RADIOS_ID) {
                 return Futures.immediateFuture(LibraryResult.ofItem(folder(RADIOS_ID, "Radios de Chile", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS), null))
             }
-            if (mediaId.startsWith(PL_PREFIX) || mediaId.startsWith(TRACK_PREFIX) || mediaId.startsWith(SP_PREFIX)) {
+            if (mediaId == RECENT_ID || mediaId == SONGS_ID || mediaId.startsWith(PL_PREFIX) || isSpotifyId(mediaId)) {
                 return Futures.immediateFuture(LibraryResult.ofItem(noticeItem("Spotify"), null))
             }
             if (mediaId == SPOTIFY_ID) {
@@ -410,20 +559,24 @@ class RadioService : MediaLibraryService() {
             mediaItems: MutableList<MediaItem>
         ): ListenableFuture<MutableList<MediaItem>> {
             val future = SettableFuture.create<MutableList<MediaItem>>()
-            val spotifyItem = mediaItems.firstOrNull { it.mediaId.startsWith(SP_PREFIX) || it.mediaId.startsWith(TRACK_PREFIX) }
+            val spotifyItem = mediaItems.firstOrNull { isSpotifyId(it.mediaId) }
             if (spotifyItem != null) {
                 // The audio plays in the Spotify app; this service only sends the command.
                 executor.execute {
                     try {
                         val id = spotifyItem.mediaId
-                        if (id.startsWith(TRACK_PREFIX)) {
-                            val parts = id.removePrefix(TRACK_PREFIX).split("|", limit = 2)
-                            playOnSpotify(parts[0], parts.getOrNull(1))
-                        } else {
-                            playOnSpotify(id.removePrefix(SP_PREFIX))
+                        when {
+                            id.startsWith(TRACK_PREFIX) -> {
+                                val parts = id.removePrefix(TRACK_PREFIX).split("|", limit = 2)
+                                playOnSpotify("spotify:playlist:" + parts[0], parts.getOrNull(1))
+                            }
+                            id.startsWith(PC_PREFIX) -> playOnSpotify(id.removePrefix(PC_PREFIX))
+                            id.startsWith(PU_PREFIX) -> playOnSpotify(id.removePrefix(PU_PREFIX), trackOnly = true)
+                            else -> playOnSpotify("spotify:playlist:" + id.removePrefix(SP_PREFIX))
                         }
                     } catch (_: Exception) { }
                 }
+                mainHandler.post { remotePlayer?.resetSpotify() }
                 future.set(mutableListOf(spotifyPlaceholder(spotifyItem.mediaId)))
                 return future
             }
@@ -442,6 +595,10 @@ class RadioService : MediaLibraryService() {
         const val ROOT_ID = "root"
         const val RADIOS_ID = "radios"
         const val SPOTIFY_ID = "spotify"
+        const val RECENT_ID = "sprecent"
+        const val SONGS_ID = "spsongs"
+        const val PC_PREFIX = "spc:"
+        const val PU_PREFIX = "spu:"
         const val SP_PREFIX = "sp:"
         const val PL_PREFIX = "spl:"
         const val TRACK_PREFIX = "spt:"
