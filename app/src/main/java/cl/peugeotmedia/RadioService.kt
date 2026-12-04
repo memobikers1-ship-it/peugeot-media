@@ -499,11 +499,18 @@ class RadioService : MediaLibraryService() {
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 RADIOS_ID -> {
-                    val items = listOf(folder(FAVS_ID, "★ Favoritos", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS,
-                        Bundle().apply {
-                            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 2)
-                            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 2)
-                        })) + Stations.all.map { stationItem(it) }
+                    val gridHints = Bundle().apply {
+                        putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 2)
+                        putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 2)
+                    }
+                    val items = listOf(
+                        folder(FAVS_ID, "★ Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, Bundle(gridHints)),
+                        folder(ALL_RADIOS_ID, "Radios", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, Bundle(gridHints))
+                    )
+                    return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+                }
+                ALL_RADIOS_ID -> {
+                    val items = Stations.all.map { stationItem(it) }
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 RM_ID -> {
@@ -621,10 +628,13 @@ class RadioService : MediaLibraryService() {
                 return Futures.immediateFuture(LibraryResult.ofItem(rootItem(), null))
             }
             if (mediaId == FAVS_ID) {
-                return Futures.immediateFuture(LibraryResult.ofItem(folder(FAVS_ID, "★ Favoritos", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS), null))
+                return Futures.immediateFuture(LibraryResult.ofItem(folder(FAVS_ID, "★ Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS), null))
             }
             if (mediaId == RADIOS_ID) {
                 return Futures.immediateFuture(LibraryResult.ofItem(folder(RADIOS_ID, "Radios de Chile", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS), null))
+            }
+            if (mediaId == ALL_RADIOS_ID) {
+                return Futures.immediateFuture(LibraryResult.ofItem(folder(ALL_RADIOS_ID, "Radios", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS), null))
             }
             if (mediaId == RECENT_ID || mediaId == SONGS_ID || mediaId.startsWith(PL_PREFIX) || isSpotifyId(mediaId)) {
                 return Futures.immediateFuture(LibraryResult.ofItem(noticeItem("Spotify"), null))
@@ -743,6 +753,7 @@ class RadioService : MediaLibraryService() {
         const val ROOT_ID = "root"
         const val RADIOS_ID = "radios"
         const val FAVS_ID = "favs"
+        const val ALL_RADIOS_ID = "radios:all"
         const val FAV_PREFIX = "fav:"
         const val RM_ID = "roadmusic"
         const val RM_RECENTS_ID = "roadmusic:recents"
