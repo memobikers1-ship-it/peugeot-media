@@ -829,8 +829,8 @@ class MainActivity : Activity() {
         }
 
     private fun rmHomeSection(col: LinearLayout) {
-        col.addView(label("PARA TI", 10f, rmAccent, true).apply { setPadding(0, dp(8), 0, 0) })
-        col.addView(rmSectionTitle("Continúa escuchando"))
+        col.addView(rmSectionTitle("Reproducidas recientemente").apply { setPadding(0, dp(4), 0, dp(8)) })
+        col.addView(label("Tus canciones más recientes, siempre a la vista", 11f, cMuted).apply { setPadding(0, 0, 0, dp(8)) })
         val recent = rmLibrary.recents()
         if (recent.isNotEmpty()) {
             val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
@@ -857,7 +857,51 @@ class MainActivity : Activity() {
             col.addView(label("Tus reproducciones aparecerán aquí.", 12f, cMuted))
         }
 
-        col.addView(label("DESCUBRE", 10f, rmAccent, true).apply { setPadding(0, dp(20), 0, 0) })
+        // Accesos principales en tarjetas fotográficas rectangulares.
+        val access = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val favoriteTracks = rmLibrary.favorites()
+        val playlistNames = rmLibrary.playlistNames()
+        fun accessCard(title: String, detail: String, coverUrl: String?, symbol: String, click: () -> Unit): View {
+            val frame = FrameLayout(this).apply {
+                background = ripple(rounded(cSurface2, 16, rmAccent))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { click() }
+            }
+            val cover = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = rounded(Color.parseColor("#292344"), 16)
+            }
+            frame.addView(cover, FrameLayout.LayoutParams(-1, -1))
+            if (!coverUrl.isNullOrBlank()) loadImage(coverUrl, cover)
+            val shade = View(this).apply {
+                background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(Color.parseColor("#22000000"), Color.parseColor("#E8000000")))
+            }
+            frame.addView(shade, FrameLayout.LayoutParams(-1, -1))
+            val text = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.BOTTOM
+                setPadding(dp(12), dp(8), dp(8), dp(10))
+            }
+            text.addView(label(symbol, 22f, Color.WHITE, true))
+            text.addView(label(title, 15f, Color.WHITE, true).apply { setPadding(0, dp(3), 0, 0) })
+            text.addView(label(detail, 10f, Color.WHITE).apply { alpha = 0.85f; maxLines = 1 })
+            frame.addView(text, FrameLayout.LayoutParams(-1, -1))
+            return frame
+        }
+        access.addView(accessCard("Favoritos", favoriteTracks.size.toString() + " canciones",
+            favoriteTracks.firstOrNull()?.artworkUrl, "♥") {
+            rmSection = 2; rmPlaylist = null; rmLibTab = 1; rmRefresh()
+        }, LinearLayout.LayoutParams(0, dp(126), 1f).apply { rightMargin = dp(6) })
+        val playlistCover = playlistNames.firstOrNull()?.let { rmLibrary.playlistTracks(it).firstOrNull()?.artworkUrl }
+            ?: favoriteTracks.firstOrNull()?.artworkUrl
+        access.addView(accessCard("Mis playlists", playlistNames.size.toString() + " listas",
+            playlistCover, "♫") {
+            rmSection = 2; rmPlaylist = null; rmLibTab = 2; rmRefresh()
+        }, LinearLayout.LayoutParams(0, dp(126), 1f).apply { leftMargin = dp(6) })
+        col.addView(access, lp(b = 14))
+        col.addView(label("DESCUBRE", 10f, rmAccent, true).apply { setPadding(0, dp(8), 0, 0) })
         col.addView(rmSectionTitle("Explora tus estilos"))
         val styleScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val styleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -920,8 +964,6 @@ class MainActivity : Activity() {
         }
         col.addView(rmSectionTitle("Descubre más"))
         col.addView(discover, lp(b = 8))
-        rmSpotifyRecentSection(col)
-
         col.addView(rmSectionTitle(if (rmGenre == null) "Hecho para ti" else "Lo más escuchado · $rmGenre"))
         val list = column()
         val status = label("Cargando música…", 12f, cMuted)
