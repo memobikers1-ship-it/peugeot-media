@@ -93,6 +93,7 @@ class MainActivity : Activity() {
     private var source = ""
     private var currentRadioId = ""
     private var currentRadioName = ""
+    private var roadMusicCurrentTrack: RoadMusicTrack? = null
     private var spotifyTitle = ""
     private var spotifyPlaying = false
     private var spotifyArtist = ""
@@ -322,7 +323,7 @@ class MainActivity : Activity() {
         miniText.addView(miniTitle)
         miniText.addView(miniSub)
         miniBar.addView(miniText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        miniBar.setOnClickListener { if (source == "spotify") openSpotifyPlayer() else if (source == "radio") openRadioPlayer() }
+        miniBar.setOnClickListener { if (source == "spotify") openSpotifyPlayer() else if (source == "radio") openRadioPlayer() else if (source == "roadmusic") selectTab(2) }
         miniButton = PlayPauseView(this)
         miniButton.setOnClickListener { togglePlay() }
         miniBar.addView(miniButton, LinearLayout.LayoutParams(dp(44), dp(44)))
@@ -408,8 +409,34 @@ class MainActivity : Activity() {
         refreshRadioList()
     }
 
+    /** Starts a RoadMusic item through the shared Media3 session, independently of Spotify. */
+    private fun playRoadMusicTrack(track: RoadMusicTrack) {
+        val c = controller
+        if (c == null) {
+            toast("Conectando el reproductor. Intenta de nuevo en un momento.")
+            return
+        }
+        try {
+            pauseSpotifyQuietly()
+            roadMusicCurrentTrack = track
+            source = "roadmusic"
+            c.setMediaItem(track.toMediaItem())
+            c.prepare()
+            c.play()
+            updateMini()
+        } catch (e: Exception) {
+            toast(e.message ?: "No se pudo iniciar esta canción.")
+        }
+    }
+
     private fun togglePlay() {
         if (source == "radio") {
+            val c = controller ?: return
+            if (c.isPlaying) c.pause() else {
+                if (c.playbackState == Player.STATE_IDLE) c.prepare()
+                c.play()
+            }
+        } else if (source == "roadmusic") {
             val c = controller ?: return
             if (c.isPlaying) c.pause() else {
                 if (c.playbackState == Player.STATE_IDLE) c.prepare()
@@ -479,6 +506,19 @@ class MainActivity : Activity() {
             val radioStation = Stations.byId(currentRadioId)
             if (radioStation != null) loadLogo(radioStation, miniLogo) else miniLogo.visibility = View.GONE
             miniButton.playing = playing || buffering
+        } else if (source == "roadmusic") {
+            val c = controller
+            val metadata = c?.currentMediaItem?.mediaMetadata
+            miniTitle.text = metadata?.title?.toString()?.takeIf { it.isNotBlank() }
+                ?: roadMusicCurrentTrack?.title ?: "RoadMusic"
+            miniSub.text = metadata?.artist?.toString()?.takeIf { it.isNotBlank() }
+                ?: roadMusicCurrentTrack?.artist ?: "Reproduciendo"
+            miniBadge.text = "♪"
+            miniBadge.setTextColor(cAccent)
+            miniBadge.background = rounded(cSurface, 12)
+            miniLogo.visibility = View.GONE
+            miniButton.playing = c?.isPlaying == true ||
+                (c?.playWhenReady == true && c.playbackState == Player.STATE_BUFFERING)
         } else if (source == "spotify") {
             miniTitle.text = spotifyTitle
             miniSub.text = if (spotifyArtist.isNotBlank()) spotifyArtist else "Spotify"
