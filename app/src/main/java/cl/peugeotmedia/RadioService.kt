@@ -326,8 +326,8 @@ class RadioService : MediaLibraryService() {
 
     /** Android Auto content-style hints: show the children of a folder as a grid of big cards. */
     private fun gridExtras(): Bundle = Bundle().apply {
-        putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 4)
-        putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 4)
+        putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 2)
+        putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 2)
     }
 
     private fun rootParams(): LibraryParams = LibraryParams.Builder()
@@ -363,8 +363,8 @@ class RadioService : MediaLibraryService() {
                 .setIsPlayable(false)
                 .setMediaType(MediaMetadata.MEDIA_TYPE_PLAYLIST)
                 .setExtras(Bundle().apply {
-                    putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 1)
-                    putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1)
+                    putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 2)
+                    putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 2)
                 })
                 .apply { p.imageUrl?.let { setArtworkUri(Uri.parse(it)) } }
                 .build()
@@ -501,8 +501,8 @@ class RadioService : MediaLibraryService() {
                 RADIOS_ID -> {
                     val items = listOf(folder(FAVS_ID, "★ Favoritos", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS,
                         Bundle().apply {
-                            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 4)
-                            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 4)
+                            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 2)
+                            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 2)
                         })) + Stations.all.map { stationItem(it) }
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
@@ -545,8 +545,8 @@ class RadioService : MediaLibraryService() {
                                     folder(RECENT_ID, "Música reciente", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
                                     folder(SONGS_ID, "Canciones recientes", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
                                         Bundle().apply {
-                                            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 1)
-                                            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1)
+                                            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 2)
+                                            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 2)
                                         })
                                 ) + lists.map { playlistItem(it).also { item -> itemCache[item.mediaId] = item } }
                             }
