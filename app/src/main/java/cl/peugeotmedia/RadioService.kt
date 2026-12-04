@@ -493,6 +493,7 @@ class RadioService : MediaLibraryService() {
                 ROOT_ID -> {
                     val items = listOf(
                         folder(RADIOS_ID, "Radios de Chile", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS),
+                        folder(RM_ID, "RoadMusic", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
                         folder(SPOTIFY_ID, "Spotify", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
                     )
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
@@ -503,6 +504,31 @@ class RadioService : MediaLibraryService() {
                             putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 4)
                             putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 4)
                         })) + Stations.all.map { stationItem(it) }
+                    return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+                }
+                RM_ID -> {
+                    val library = RoadMusicLibrary(this@RadioService)
+                    val items = listOf(
+                        folder(RM_RECENTS_ID, "Reproducidas recientemente", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
+                        folder(RM_FAVS_ID, "♥ Favoritos", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
+                        folder(RM_PLAYLISTS_ID, "Mis playlists", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
+                    )
+                    return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+                }
+                RM_RECENTS_ID, RM_FAVS_ID -> {
+                    val library = RoadMusicLibrary(this@RadioService)
+                    val tracks = if (parentId == RM_RECENTS_ID) library.recents() else library.favorites()
+                    val items = tracks.map { track ->
+                        library.rememberTrack(track)
+                        track.toMediaItem()
+                    }.ifEmpty { listOf(noticeItem(if (parentId == RM_RECENTS_ID) "Todavía no hay canciones recientes" else "Guarda canciones con ♥ en RoadMusic")) }
+                    return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+                }
+                RM_PLAYLISTS_ID -> {
+                    val library = RoadMusicLibrary(this@RadioService)
+                    val items = library.playlistNames().map { name ->
+                        folder(RM_PL_PREFIX + playlistKey(name), name, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                    }.ifEmpty { listOf(noticeItem("Crea playlists en RoadMusic desde el teléfono")) }
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 SPOTIFY_ID -> {
@@ -557,6 +583,16 @@ class RadioService : MediaLibraryService() {
                     return future
                 }
                 else -> {
+                    if (parentId.startsWith(RM_PL_PREFIX)) {
+                        val library = RoadMusicLibrary(this@RadioService)
+                        val name = playlistName(parentId.removePrefix(RM_PL_PREFIX))
+                            ?: return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
+                        val items = library.playlistTracks(name).map { track ->
+                            library.rememberTrack(track)
+                            track.toMediaItem()
+                        }.ifEmpty { listOf(noticeItem("Esta playlist está vacía")) }
+                        return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+                    }
                     if (parentId.startsWith(PL_PREFIX)) {
                         val playlistId = parentId.removePrefix(PL_PREFIX)
                         val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
@@ -593,6 +629,30 @@ class RadioService : MediaLibraryService() {
             if (mediaId == RECENT_ID || mediaId == SONGS_ID || mediaId.startsWith(PL_PREFIX) || isSpotifyId(mediaId)) {
                 return Futures.immediateFuture(LibraryResult.ofItem(noticeItem("Spotify"), null))
             }
+            if (mediaId == RM_ID) {
+                return Futures.immediateFuture(LibraryResult.ofItem(folder(RM_ID, "RoadMusic", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS), null))
+            }
+            if (mediaId == RM_RECENTS_ID || mediaId == RM_FAVS_ID || mediaId == RM_PLAYLISTS_ID ||
+                mediaId.startsWith(RM_PL_PREFIX) || mediaId.startsWith(RM_TRACK_PREFIX)) {
+                val library = RoadMusicLibrary(this@RadioService)
+                val item = when {
+                    mediaId == RM_RECENTS_ID -> folder(RM_RECENTS_ID, "Reproducidas recientemente", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                    mediaId == RM_FAVS_ID -> folder(RM_FAVS_ID, "♥ Favoritos", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                    mediaId == RM_PLAYLISTS_ID -> folder(RM_PLAYLISTS_ID, "Mis playlists", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
+                    mediaId.startsWith(RM_PL_PREFIX) -> {
+                        val name = playlistName(mediaId.removePrefix(RM_PL_PREFIX))
+                            ?: return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
+                        folder(mediaId, name, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                    }
+                    else -> {
+                        val id = mediaId.removePrefix(RM_TRACK_PREFIX)
+                        val track = library.track(id)
+                            ?: return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
+                        track.toMediaItem()
+                    }
+                }
+                return Futures.immediateFuture(LibraryResult.ofItem(item, null))
+            }
             if (mediaId == SPOTIFY_ID) {
                 return Futures.immediateFuture(LibraryResult.ofItem(folder(SPOTIFY_ID, "Spotify", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS), null))
             }
@@ -628,25 +688,28 @@ class RadioService : MediaLibraryService() {
                 future.set(mutableListOf(spotifyPlaceholder(spotifyItem.mediaId)))
                 return future
             }
-            val roadMusicItems = mediaItems.filter { it.mediaId.startsWith("roadmusic:") }
+            val roadMusicItems = mediaItems.filter { it.mediaId.startsWith(RM_TRACK_PREFIX) }
             if (roadMusicItems.isNotEmpty()) {
-                // RoadMusic uses the shared Media3 engine, but remains a separate catalog/source.
-                // Only direct HTTPS audio URLs from an authorized provider are accepted here.
-                try {
-                    val validated = mediaItems.map { item ->
-                        if (!item.mediaId.startsWith("roadmusic:")) {
-                            throw IllegalArgumentException("No se pueden mezclar fuentes en RoadMusic.")
+                if (roadMusicItems.size != mediaItems.size) {
+                    future.setException(IllegalArgumentException("No se pueden mezclar fuentes en RoadMusic."))
+                    return future
+                }
+                executor.execute {
+                    try {
+                        val library = RoadMusicLibrary(this@RadioService)
+                        val resolved = mediaItems.map { item ->
+                            val id = item.mediaId.removePrefix(RM_TRACK_PREFIX)
+                            val track = library.track(id)
+                                ?: throw IllegalArgumentException("No se encontró esta canción en la biblioteca.")
+                            val audioUrl = YoutubeSearchSource().resolveAudioUrl(track.id)
+                            val playable = track.copy(streamUrl = audioUrl)
+                            library.addRecent(playable)
+                            playable.toMediaItem()
                         }
-                        val uri = item.localConfiguration?.uri
-                            ?: throw IllegalArgumentException("RoadMusic no recibió una URL de audio.")
-                        if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank()) {
-                            throw IllegalArgumentException("RoadMusic solo admite audio mediante HTTPS.")
-                        }
-                        item
+                        future.set(resolved.toMutableList())
+                    } catch (e: Exception) {
+                        future.setException(e)
                     }
-                    future.set(validated.toMutableList())
-                } catch (e: Exception) {
-                    future.setException(e)
                 }
                 return future
             }
@@ -669,11 +732,24 @@ class RadioService : MediaLibraryService() {
         }
     }
 
+    private fun playlistKey(name: String): String =
+        android.util.Base64.encodeToString(name.toByteArray(Charsets.UTF_8), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+
+    private fun playlistName(key: String): String? = try {
+        String(android.util.Base64.decode(key, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING), Charsets.UTF_8)
+    } catch (_: Exception) { null }
+
     private companion object {
         const val ROOT_ID = "root"
         const val RADIOS_ID = "radios"
         const val FAVS_ID = "favs"
         const val FAV_PREFIX = "fav:"
+        const val RM_ID = "roadmusic"
+        const val RM_RECENTS_ID = "roadmusic:recents"
+        const val RM_FAVS_ID = "roadmusic:favorites"
+        const val RM_PLAYLISTS_ID = "roadmusic:playlists"
+        const val RM_PL_PREFIX = "roadmusic:playlist:"
+        const val RM_TRACK_PREFIX = "roadmusic:track:"
         const val SPOTIFY_ID = "spotify"
         const val RECENT_ID = "sprecent"
         const val SONGS_ID = "spsongs"
