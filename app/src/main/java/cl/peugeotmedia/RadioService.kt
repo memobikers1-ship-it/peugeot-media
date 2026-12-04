@@ -1,6 +1,14 @@
 package cl.peugeotmedia
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.Bundle
+import java.io.ByteArrayOutputStream
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -69,6 +77,55 @@ class RadioService : MediaLibraryService() {
         super.onDestroy()
     }
 
+    private val artCache = ConcurrentHashMap<String, ByteArray>()
+
+    /** Square badge with the station initials, so the grid in Android Auto has a picture per radio. */
+    private fun stationArt(station: Station): ByteArray = artCache.getOrPut(station.id) {
+        val size = 256
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val colors = intArrayOf(
+            0xFFE53935.toInt(), 0xFF8E24AA.toInt(), 0xFF3949AB.toInt(), 0xFF00897B.toInt(),
+            0xFFF4511E.toInt(), 0xFF1E88E5.toInt(), 0xFF43A047.toInt(), 0xFFFB8C00.toInt()
+        )
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = colors[Math.abs(station.id.hashCode()) % colors.size]
+        canvas.drawRoundRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), 40f, 40f, paint)
+        paint.color = Color.WHITE
+        paint.textSize = 96f
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.textAlign = Paint.Align.CENTER
+        canvas.drawText(station.initials, size / 2f, size / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        out.toByteArray()
+    }
+
+    private fun stationItem(station: Station): MediaItem {
+        val base = station.toBrowseItem()
+        return base.buildUpon()
+            .setMediaMetadata(
+                base.mediaMetadata.buildUpon()
+                    .setArtworkData(stationArt(station), MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                    .build()
+            )
+            .build()
+    }
+
+    /** Android Auto content-style hints: show the children of a folder as a grid of big cards. */
+    private fun gridExtras(): Bundle = Bundle().apply {
+        putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 2)
+        putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 2)
+    }
+
+    private fun rootParams(): LibraryParams = LibraryParams.Builder()
+        .setExtras(Bundle().apply {
+            putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true)
+            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 2)
+            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1)
+        })
+        .build()
+
     private fun folder(id: String, title: String, type: Int): MediaItem = MediaItem.Builder()
         .setMediaId(id)
         .setMediaMetadata(
@@ -77,6 +134,7 @@ class RadioService : MediaLibraryService() {
                 .setIsBrowsable(true)
                 .setIsPlayable(false)
                 .setMediaType(type)
+                .setExtras(if (id == ROOT_ID) null else gridExtras())
                 .build()
         )
         .build()
@@ -146,7 +204,7 @@ class RadioService : MediaLibraryService() {
         val urls = StationRepository.candidates(this, station)
         if (urls.isEmpty()) throw IllegalStateException("Sin señal para ${station.name}")
         fallbacks[station.id] = ConcurrentLinkedQueue(urls.drop(1))
-        return station.toBrowseItem().buildUpon().setUri(urls.first()).build()
+        return stationItem(station).buildUpon().setUri(urls.first()).build()
     }
 
     private inner class LibraryCallback : MediaLibrarySession.Callback {
@@ -155,7 +213,7 @@ class RadioService : MediaLibraryService() {
             browser: MediaSession.ControllerInfo,
             params: LibraryParams?
         ): ListenableFuture<LibraryResult<MediaItem>> =
-            Futures.immediateFuture(LibraryResult.ofItem(rootItem(), params))
+            Futures.immediateFuture(LibraryResult.ofItem(rootItem(), rootParams()))
 
         override fun onGetChildren(
             session: MediaLibrarySession,
@@ -174,7 +232,7 @@ class RadioService : MediaLibraryService() {
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 RADIOS_ID -> {
-                    val items = Stations.all.map { it.toBrowseItem() }
+                    val items = Stations.all.map { stationItem(it) }
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 SPOTIFY_ID -> {
@@ -216,7 +274,7 @@ class RadioService : MediaLibraryService() {
             }
             val station = Stations.byId(mediaId)
                 ?: return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
-            return Futures.immediateFuture(LibraryResult.ofItem(station.toBrowseItem(), null))
+            return Futures.immediateFuture(LibraryResult.ofItem(stationItem(station), null))
         }
 
         override fun onAddMediaItems(
