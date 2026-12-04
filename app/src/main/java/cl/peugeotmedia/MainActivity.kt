@@ -146,6 +146,11 @@ class MainActivity : Activity() {
     private var spotifySearchFilter = "track"
     private var spotifySearchLoading = false
     private var spotifyDetail: SpotifySearchItem? = null
+    private var moodTitle: String? = null
+    private var moodColor: Int = 0
+    private var moodPlaylists: List<SpotifySearchItem>? = null
+    private var moodTracks: List<SpotifySearchItem>? = null
+    private var moodError: String? = null
     private var spotifyDetailLoading = false
     private var spotifyDetailError: String? = null
     private var spotifyDetailTracks: List<SpotifySearchItem> = emptyList()
@@ -653,6 +658,7 @@ class MainActivity : Activity() {
 
     private fun spotifyView(): View {
         if (spotifyDetail != null) return spotifyDetailView()
+        if (moodTitle != null && spotify.isConnected) return moodView()
         val col = column()
         if (!spotify.isConnected) {
             col.addView(label("Conecta tu Spotify", 20f, cText, true))
@@ -729,11 +735,7 @@ class MainActivity : Activity() {
                 setPadding(dp(18), dp(13), dp(18), dp(13))
                 background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors).apply { cornerRadius = dp(26).toFloat() }
                 isClickable = true
-                setOnClickListener {
-                    spotifySearchFilter = "playlist"
-                    spotifySearchQuery = query
-                    runSpotifySearch()
-                }
+                setOnClickListener { openMood(title.substringAfter("  "), colors[0], query) }
             }
             moodLine.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(10) })
         }
@@ -976,6 +978,105 @@ class MainActivity : Activity() {
             recentMediaLoading = false
             runOnUiThread { if (tab == 1) renderTab() }
         }.start()
+    }
+
+    private fun openMood(title: String, color: Int, query: String) {
+        moodTitle = title
+        moodColor = color
+        moodPlaylists = null
+        moodTracks = null
+        moodError = null
+        renderTab()
+        Thread {
+            try {
+                moodPlaylists = spotify.search(query, "playlist").take(10)
+                moodTracks = spotify.search(query, "track").take(15)
+            } catch (e: Exception) {
+                moodError = e.message ?: "No se pudo buscar en Spotify."
+            }
+            runOnUiThread { if (tab == 1 && moodTitle == title) renderTab() }
+        }.start()
+    }
+
+    /** Mood screen: coloured bar with back arrow, a playlist carousel and a song list. */
+    private fun moodView(): View {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(moodColor)
+            setPadding(dp(16), dp(18), dp(16), dp(18))
+        }
+        bar.addView(label("←", 28f, Color.WHITE, true).apply {
+            setPadding(0, 0, dp(18), 0)
+            isClickable = true
+            setOnClickListener { moodTitle = null; renderTab() }
+        })
+        bar.addView(label(moodTitle.orEmpty(), 30f, Color.WHITE, true))
+        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val col = column()
+        val err = moodError
+        val pls = moodPlaylists
+        val trs = moodTracks
+        if (err != null) col.addView(label(err, 14f, cMuted))
+        else if (pls == null || trs == null) col.addView(label("Buscando en Spotify…", 14f, cMuted))
+        else {
+            col.addView(label("Playlists", 26f, cText, true).apply { setPadding(0, dp(8), 0, dp(12)) })
+            val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pls.forEach { p ->
+                val item = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    isClickable = true
+                    setOnClickListener { playSpotifyItem(p) }
+                }
+                val cover = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = rounded(cSurface2, 22)
+                    clipToOutline = true
+                    outlineProvider = object : ViewOutlineProvider() {
+                        override fun getOutline(view: View, outline: Outline) { outline.setRoundRect(0, 0, view.width, view.height, dp(22).toFloat()) }
+                    }
+                }
+                item.addView(cover, LinearLayout.LayoutParams(dp(170), dp(170)))
+                p.imageUrl?.let { loadImage(it, cover) }
+                item.addView(label(p.name, 15f, cText, true).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(8), 0, 0) })
+                if (p.subtitle.isNotBlank()) item.addView(label(p.subtitle, 12f, cMuted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                line.addView(item, LinearLayout.LayoutParams(dp(170), ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(14) })
+            }
+            hs.addView(line)
+            col.addView(hs, lp(b = 24))
+
+            col.addView(label("Canciones", 26f, cText, true).apply { setPadding(0, 0, 0, dp(10)) })
+            trs.forEach { t ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(6), 0, dp(6))
+                    isClickable = true
+                    setOnClickListener { playSpotifyItem(t) }
+                }
+                val cv = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = rounded(cSurface2, 10)
+                    clipToOutline = true
+                    outlineProvider = object : ViewOutlineProvider() {
+                        override fun getOutline(view: View, outline: Outline) { outline.setRoundRect(0, 0, view.width, view.height, dp(10).toFloat()) }
+                    }
+                }
+                row.addView(cv, LinearLayout.LayoutParams(dp(58), dp(58)))
+                t.imageUrl?.let { loadImage(it, cv) }
+                val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(8), 0) }
+                info.addView(label(t.name, 16f, cText).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                info.addView(label(t.subtitle, 13f, cMuted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(label("•••", 14f, cMuted, true))
+                col.addView(row)
+            }
+        }
+        root.addView(col)
+        return scroll(root)
     }
 
     /** Big cover card with the title over the picture, for the "Continúa escuchando" carousel. */
@@ -1351,7 +1452,7 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (npOpen) closeSpotifyPlayer() else if (rpOpen) closeRadioPlayer() else super.onBackPressed()
+        if (npOpen) closeSpotifyPlayer() else if (rpOpen) closeRadioPlayer() else if (moodTitle != null) { moodTitle = null; renderTab() } else super.onBackPressed()
     }
 
     private fun startNpTicker() {
