@@ -493,13 +493,16 @@ class RadioService : MediaLibraryService() {
                 ROOT_ID -> {
                     val items = listOf(
                         folder(RADIOS_ID, "Radios de Chile", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS),
-                        folder(FAVS_ID, "Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS),
                         folder(SPOTIFY_ID, "Spotify", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
                     )
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 RADIOS_ID -> {
-                    val items = Stations.all.map { stationItem(it) }
+                    val items = listOf(folder(FAVS_ID, "★ Favoritos", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS,
+                        Bundle().apply {
+                            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 4)
+                            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 4)
+                        })) + Stations.all.map { stationItem(it) }
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 SPOTIFY_ID -> {
@@ -582,7 +585,7 @@ class RadioService : MediaLibraryService() {
                 return Futures.immediateFuture(LibraryResult.ofItem(rootItem(), null))
             }
             if (mediaId == FAVS_ID) {
-                return Futures.immediateFuture(LibraryResult.ofItem(folder(FAVS_ID, "Favoritas", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS), null))
+                return Futures.immediateFuture(LibraryResult.ofItem(folder(FAVS_ID, "★ Favoritos", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS), null))
             }
             if (mediaId == RADIOS_ID) {
                 return Futures.immediateFuture(LibraryResult.ofItem(folder(RADIOS_ID, "Radios de Chile", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS), null))

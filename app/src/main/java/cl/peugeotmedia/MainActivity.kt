@@ -108,6 +108,7 @@ class MainActivity : Activity() {
     private var npOpen = false
     private var rpOpen = false
     private var radioFromFavs = false
+    private var showFavsOnly = false
     private var rpPlay: PlayPauseView? = null
     private var rpFav: TextView? = null
     private var npSeeking = false
@@ -517,6 +518,22 @@ class MainActivity : Activity() {
             setText(query)
         }
         col.addView(search, lp(b = 12))
+        val favButton = label("", 14f, cAccent, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            isClickable = true; isFocusable = true
+        }
+        fun paintFavButton() {
+            favButton.text = if (showFavsOnly) "★  Favoritos  ·  ver todas" else "★  Favoritos"
+            favButton.background = if (showFavsOnly) rounded(Color.parseColor("#2A2110"), 22, cAccent) else rounded(cSurface, 22, cLine)
+        }
+        paintFavButton()
+        favButton.setOnClickListener {
+            showFavsOnly = !showFavsOnly
+            paintFavButton()
+            refreshRadioList()
+        }
+        col.addView(favButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         stationList = box
         col.addView(box)
@@ -539,19 +556,16 @@ class MainActivity : Activity() {
     private fun fillStations(box: LinearLayout) {
         box.removeAllViews()
         val q = normalize(query)
-        val list = Stations.all.filter { q.isEmpty() || normalize(it.name).contains(q) || normalize(it.detail).contains(q) }
+        val favorites = Favorites.all(this)
+        val list = Stations.all.filter {
+            (q.isEmpty() || normalize(it.name).contains(q) || normalize(it.detail).contains(q)) &&
+                (!showFavsOnly || it.id in favorites)
+        }
         if (list.isEmpty()) {
-            box.addView(label("No hay radios con ese nombre.", 14f, cMuted).apply { setPadding(0, dp(16), 0, 0) })
+            box.addView(label(if (showFavsOnly) "Aún no tienes favoritos. Toca la ☆ de una radio para agregarla." else "No hay radios con ese nombre.", 14f, cMuted).apply { setPadding(0, dp(16), 0, 0) })
             return
         }
-        val favorites = Favorites.all(this)
-        val favoriteStations = if (q.isEmpty()) list.filter { it.id in favorites } else emptyList()
-        if (favoriteStations.isNotEmpty()) {
-            box.addView(label("Favoritas", 14f, cAccent, true).apply { setPadding(0, dp(4), 0, dp(8)) })
-            favoriteStations.forEach { box.addView(stationRow(it, true), lp(b = 8)) }
-            box.addView(label("Todas las radios", 14f, cMuted, true).apply { setPadding(0, dp(10), 0, dp(8)) })
-        }
-        list.forEach { box.addView(stationRow(it), lp(b = 8)) }
+        list.forEach { box.addView(stationRow(it, showFavsOnly), lp(b = 8)) }
     }
 
     /** Shows the saved logo of a station in [view]; stays hidden when there is none yet. */
