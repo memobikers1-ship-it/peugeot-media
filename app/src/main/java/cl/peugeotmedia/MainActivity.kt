@@ -247,11 +247,12 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(6))
         }
-        val logo = label("♪", 20f, cOnAccent, true).apply {
-            gravity = Gravity.CENTER
-            background = rounded(cAccent, 12)
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.logo_header)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "On The Road Media"
         }
-        header.addView(logo, LinearLayout.LayoutParams(dp(40), dp(40)))
+        header.addView(logo, LinearLayout.LayoutParams(dp(56), dp(56)))
         val titles = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, 0, 0)
