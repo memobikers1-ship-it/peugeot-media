@@ -9,8 +9,8 @@ android {
         applicationId = "cl.peugeotmedia"
         minSdk = 23
         targetSdk = 35
-        versionCode = 43
-        versionName = "0.9.22"
+        versionCode = 44
+        versionName = "0.9.23"
     }
     signingConfigs {
         create("release") {
