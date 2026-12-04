@@ -581,16 +581,14 @@ class RadioService : MediaLibraryService() {
                             if (!spotify.isConnected) {
                                 listOf(noticeItem("Conecta Spotify en la app del teléfono"))
                             } else {
-                                val lists = spotify.playlists()
-                                if (lists.isEmpty()) listOf(noticeItem("No hay playlists en tu cuenta"))
-                                else listOf(
-                                    folder(RECENT_ID, "Música reciente", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
-                                    folder(SONGS_ID, "Canciones recientes", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
-                                        Bundle().apply {
-                                            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 2)
-                                            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 2)
-                                        })
-                                ) + lists.map { playlistItem(it).also { item -> itemCache[item.mediaId] = item } }
+                                // Recent music goes first, straight in this tab; the playlists follow.
+                                val recents: List<MediaItem> = try {
+                                    spotify.recentlyPlayedMedia().map { mediaItemFor(PC_PREFIX, it) }
+                                } catch (_: Exception) { emptyList() }
+                                recents.forEach { itemCache[it.mediaId] = it }
+                                val lists = try { spotify.playlists() } catch (_: Exception) { emptyList() }
+                                val all = recents + lists.map { playlistItem(it).also { item -> itemCache[item.mediaId] = item } }
+                                if (all.isEmpty()) listOf(noticeItem("No hay música ni playlists en tu cuenta")) else all
                             }
                         } catch (e: Exception) {
                             listOf(noticeItem("No se pudieron cargar las playlists"))
