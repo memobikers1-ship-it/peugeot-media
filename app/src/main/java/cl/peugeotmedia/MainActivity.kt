@@ -831,7 +831,8 @@ class MainActivity : Activity() {
     private fun rmHomeSection(col: LinearLayout) {
         col.addView(rmSectionTitle("Reproducidas recientemente").apply { setPadding(0, dp(4), 0, dp(8)) })
         col.addView(label("Tus canciones más recientes, siempre a la vista", 11f, cMuted).apply { setPadding(0, 0, 0, dp(8)) })
-        val recent = rmLibrary.recents()
+        rmLoadSpotifyRecentForHome()
+        val recent = (rmLibrary.recents() + (rmSpotifyRecent ?: emptyList())).distinctBy { it.id }
         if (recent.isNotEmpty()) {
             val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -971,6 +972,38 @@ class MainActivity : Activity() {
         col.addView(list)
         val genre = rmGenre
         rmLoad(status, list) { rmNewPipeSearch(genre?.let { it + " music" } ?: "popular music") }
+    }
+
+    private fun rmLoadSpotifyRecentForHome() {
+        if (!::spotify.isInitialized || !spotify.isConnected || rmSpotifyRecent != null || rmSpotifyRecentLoading) return
+        rmSpotifyRecentLoading = true
+        Thread {
+            try {
+                val recentItems = spotify.recentlyPlayed()
+                val searchSource = YoutubeSearchSource()
+                val mapped = recentItems.mapNotNull { item ->
+                    try {
+                        val searchText = (item.name + " " + item.subtitle).trim()
+                        val match = searchSource.search(searchText, 5).firstOrNull() ?: return@mapNotNull null
+                        RoadMusicTrack(
+                            id = match.url,
+                            title = item.name,
+                            artist = item.subtitle,
+                            artworkUrl = item.imageUrl ?: match.thumbnailUrl,
+                            streamUrl = match.url
+                        )
+                    } catch (_: Exception) { null }
+                }.distinctBy { it.id }
+                rmSpotifyRecent = mapped
+                rmSpotifyRecentError = if (mapped.isEmpty()) "No se encontraron equivalentes para el historial de Spotify." else null
+            } catch (e: Exception) {
+                rmSpotifyRecent = emptyList()
+                rmSpotifyRecentError = e.message ?: "No se pudo leer el historial de Spotify."
+            } finally {
+                rmSpotifyRecentLoading = false
+                runOnUiThread { if (tab == 2 && rmSection == 0) renderTab() }
+            }
+        }.start()
     }
 
     private fun rmSpotifyRecentSection(col: LinearLayout) {
