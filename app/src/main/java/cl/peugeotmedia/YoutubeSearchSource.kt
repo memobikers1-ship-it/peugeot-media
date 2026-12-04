@@ -7,6 +7,9 @@ import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
+import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
@@ -23,6 +26,19 @@ data class YoutubeSearchResult(
     val uploader: String,
     val thumbnailUrl: String?,
     val durationSeconds: Long
+)
+
+data class YoutubePlaylistResult(
+    val url: String,
+    val title: String,
+    val uploader: String,
+    val thumbnailUrl: String?,
+    val streamCount: Long
+)
+
+data class YoutubePlaylistDetails(
+    val playlist: YoutubePlaylistResult,
+    val tracks: List<YoutubeSearchResult>
 )
 
 class YoutubeSearchSource {
