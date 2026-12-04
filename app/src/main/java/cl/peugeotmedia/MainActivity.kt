@@ -135,6 +135,7 @@ class MainActivity : Activity() {
     private var rmQueueIndex = -1
     private var radioFromFavs = false
     private var showFavsOnly = false
+    private var radioTabChosen = false
     private var rpPlay: PlayPauseView? = null
     private var rpFav: TextView? = null
     private var npSeeking = false
@@ -638,23 +639,30 @@ class MainActivity : Activity() {
             setText(query)
         }
         col.addView(search, lp(b = 12))
-        val favButton = label("", 14f, cAccent, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(18), dp(10), dp(18), dp(10))
-            isClickable = true; isFocusable = true
+        if (!radioTabChosen) {
+            radioTabChosen = true
+            showFavsOnly = Favorites.all(this).isNotEmpty()
         }
-        fun paintFavButton() {
-            favButton.text = if (showFavsOnly) "★  Favoritos  ·  ver todas" else "★  Favoritos"
-            favButton.background = if (showFavsOnly) rounded(Color.parseColor("#2A2110"), 22, cAccent) else rounded(cSurface, 22, cLine)
+        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val tabFavs = label("★  Favoritas", 15f, cText, true).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(12), dp(8), dp(12)); isClickable = true; isFocusable = true }
+        val tabAll = label("📡  Radios", 15f, cText, true).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(12), dp(8), dp(12)); isClickable = true; isFocusable = true }
+        fun paintTabs() {
+            tabFavs.background = if (showFavsOnly) rounded(Color.parseColor("#2A2110"), 24, cAccent) else rounded(cSurface, 24, cLine)
+            tabAll.background = if (!showFavsOnly) rounded(Color.parseColor("#2A2110"), 24, cAccent) else rounded(cSurface, 24, cLine)
+            tabFavs.setTextColor(if (showFavsOnly) cAccent else cText)
+            tabAll.setTextColor(if (!showFavsOnly) cAccent else cText)
         }
-        paintFavButton()
-        favButton.setOnClickListener {
-            showFavsOnly = !showFavsOnly
-            paintFavButton()
-            refreshRadioList()
+        paintTabs()
+        tabFavs.setOnClickListener { showFavsOnly = true; paintTabs(); refreshRadioList() }
+        tabAll.setOnClickListener { showFavsOnly = false; paintTabs(); refreshRadioList() }
+        tabRow.addView(tabFavs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+        tabRow.addView(tabAll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6) })
+        col.addView(tabRow, lp(b = 12))
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(cSurface, 18, cLine)
+            setPadding(dp(6), dp(4), dp(6), dp(4))
         }
-        col.addView(favButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         stationList = box
         col.addView(box)
         fillStations(box)
@@ -685,7 +693,10 @@ class MainActivity : Activity() {
             box.addView(label(if (showFavsOnly) "Aún no tienes favoritos. Toca la ☆ de una radio para agregarla." else "No hay radios con ese nombre.", 14f, cMuted).apply { setPadding(0, dp(16), 0, 0) })
             return
         }
-        list.forEach { box.addView(stationRow(it, showFavsOnly), lp(b = 8)) }
+        list.forEachIndexed { index, station ->
+            if (index > 0) box.addView(View(this).apply { setBackgroundColor(cLine) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { setMargins(dp(70), 0, dp(8), 0) })
+            box.addView(stationRow(station, showFavsOnly))
+        }
     }
 
     /** Shows the saved logo of a station in [view]; stays hidden when there is none yet. */
@@ -718,8 +729,8 @@ class MainActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(10), dp(14), dp(10))
-            background = ripple(rounded(if (selected) cSurface2 else cSurface, 16, if (selected) cAccent else cLine))
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            background = ripple(rounded(if (selected) cSurface2 else Color.TRANSPARENT, 14))
             isClickable = true
             isFocusable = true
             setOnClickListener { playStation(s, fromFavs) }
@@ -741,18 +752,18 @@ class MainActivity : Activity() {
         val badgeBox = FrameLayout(this)
         badgeBox.addView(badge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         badgeBox.addView(logo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        row.addView(badgeBox, LinearLayout.LayoutParams(dp(46), dp(46)))
+        row.addView(badgeBox, LinearLayout.LayoutParams(dp(56), dp(56)))
         loadLogo(s, logo)
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, dp(8), 0)
         }
-        info.addView(label(s.name, 16f, cText, true))
+        info.addView(label(s.name, 18f, cText, true).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END })
         info.addView(label(s.detail, 12f, cMuted))
         row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (live) row.addView(label("● EN VIVO", 11f, cAccent, true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val favorite = Favorites.isFavorite(this, s.id)
-        val star = label(if (favorite) "★" else "☆", 24f, if (favorite) cAccent else cMuted, true).apply {
+        val star = label(if (favorite) "★" else "☆", 28f, if (favorite) cAccent else cMuted, true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(6), dp(4), dp(6))
             isClickable = true
