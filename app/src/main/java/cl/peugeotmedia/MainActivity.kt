@@ -447,10 +447,33 @@ class MainActivity : Activity() {
                 try {
                     val state = spotify.currentPlayback()
                     if (state == null || !state.has("device") || state.isNull("device")) {
+                        // Spotify is asleep: wake it quietly and resume instead of just complaining.
+                        var device = spotify.devices().firstOrNull()
+                        if (device == null) {
+                            runOnUiThread { wakeSpotifyQuietly() }
+                            for (i in 0 until 5) {
+                                try { Thread.sleep(1500) } catch (_: InterruptedException) { }
+                                device = spotify.devices().firstOrNull()
+                                if (device != null) break
+                            }
+                        }
+                        var code = 404
+                        if (device != null) {
+                            spotify.transfer(device)
+                            try { Thread.sleep(700) } catch (_: InterruptedException) { }
+                            code = spotify.resume()
+                            if (code !in 200..299 && spotifyTrackUri.isNotBlank()) code = spotify.playItem(spotifyTrackUri, "track", device)
+                        }
                         runOnUiThread {
-                            spotifyPlaying = false
-                            updateMini()
-                            showSpotifyProblem("Spotify está dormido. Toca una playlist o canción para despertarlo, o abre Spotify y pon cualquier canción.")
+                            if (code in 200..299) {
+                                spotifyPlaying = true
+                                updateMini()
+                                startSpotifyPolling()
+                            } else {
+                                spotifyPlaying = false
+                                updateMini()
+                                showSpotifyProblem("No pude despertar Spotify desde aquí. Toca una canción o playlist para activarlo; si sigue igual, abre Spotify un segundo y vuelve.")
+                            }
                         }
                         return@Thread
                     }
