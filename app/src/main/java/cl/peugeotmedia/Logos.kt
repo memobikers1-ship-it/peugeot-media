@@ -40,12 +40,37 @@ object Logos {
 
     private fun file(context: Context, station: Station): File = File(dir(context), station.id + "_v2.png")
 
+    private val bundledCache = HashMap<String, ByteArray?>()
+
+    /** Logos shipped inside the app (assets/logos/<station id>.png) win over anything downloaded. */
+    @Synchronized
+    private fun bundled(context: Context, station: Station): ByteArray? = bundledCache.getOrPut(station.id) {
+        try {
+            val bytes = context.assets.open("logos/" + station.id + ".png").use { it.readBytes() }
+            val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@getOrPut null
+            val out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawColor(0xFF000000.toInt())
+            val side = SIZE * 0.72f
+            val left = (SIZE - side) / 2
+            canvas.drawBitmap(source, null, RectF(left, left, left + side, left + side), paint)
+            val png = ByteArrayOutputStream()
+            out.compress(Bitmap.CompressFormat.PNG, 100, png)
+            png.toByteArray()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun cached(context: Context, station: Station): ByteArray? {
+        bundled(context, station)?.let { return it }
         val f = file(context, station)
         return if (f.exists() && f.length() > 0) f.readBytes() else null
     }
 
     fun ensure(context: Context, station: Station) {
+        if (bundled(context, station) != null) return
         if (file(context, station).exists()) return
         for (url in StationRepository.icons(context, station)) {
             if (download(context, station, url)) return
