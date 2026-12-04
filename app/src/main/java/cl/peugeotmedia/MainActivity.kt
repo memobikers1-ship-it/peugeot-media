@@ -960,7 +960,47 @@ class MainActivity : Activity() {
                 rmRefresh()
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
         }
-        col.addView(hs, lp(b = 14))
+        col.addView(hs, lp(b = 18))
+
+        col.addView(rmSectionTitle("Explora tus estilos"))
+        val styleScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val styleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val styles = listOf(
+            Triple("🎸", "Rock", "Rock"),
+            Triple("🎤", "Pop", "Pop"),
+            Triple("🌙", "Chill", "Lo-Fi"),
+            Triple("⚡", "Electrónica", "Electronic"),
+            Triple("♥", "Mis favoritas", ""),
+            Triple("◷", "Recientes", "")
+        )
+        styles.forEach { (emoji, name, query) ->
+            val selected = query.isNotEmpty() && rmGenre == query
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = ripple(rounded(if (selected) Color.parseColor("#292344") else cSurface, 16, if (selected) rmAccent else cLine))
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                isClickable = true
+                setOnClickListener {
+                    if (name == "Mis favoritas" || name == "Recientes") {
+                        rmSection = 2
+                        rmLibTab = if (name == "Recientes") 0 else 1
+                        rmGenre = null
+                    } else {
+                        rmGenre = query
+                        rmQuery = query + " music"
+                        rmSearchType = 0
+                    }
+                    rmRefresh()
+                }
+            }
+            tile.addView(label(emoji, 20f, cText, true))
+            tile.addView(label(name, 12f, cText, true).apply { setPadding(0, dp(7), 0, 0) })
+            styleRow.addView(tile, LinearLayout.LayoutParams(dp(132), dp(92)).apply { rightMargin = dp(9) })
+        }
+        styleScroll.addView(styleRow)
+        col.addView(styleScroll, lp(b = 18))
+
         val list = column()
         val status = label("", 12f, cMuted)
         col.addView(status, lp(b = 6))
