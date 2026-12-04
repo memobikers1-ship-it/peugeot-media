@@ -366,6 +366,7 @@ class RadioService : MediaLibraryService() {
         RM_ID -> CarArt.png(CarArt.NOTE, false, 0)
         SPOTIFY_ID -> CarArt.png(CarArt.SPOTIFY, false, 0)
         RECENT_ID, SONGS_ID, RM_RECENTS_ID -> CarArt.png(CarArt.CLOCK, true, 0xFF2E6BE6.toInt())
+        RM_PLAYLISTS_ID -> CarArt.png(CarArt.LIST, false, 0)
         RM_FAVS_ID -> CarArt.png(CarArt.HEART, true, 0xFFE0405A.toInt())
         else -> CarArt.png(CarArt.LIST, true, 0xFF8066FF.toInt())
     }
@@ -512,7 +513,8 @@ class RadioService : MediaLibraryService() {
                 ROOT_ID -> {
                     val items = listOf(
                         folder(ALL_RADIOS_ID, "Radios", MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, listExtras()),
-                        folder(RM_ID, "RoadMusic", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
+                        folder(RM_ID, "RoadMusic", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
+                        folder(RM_PLAYLISTS_ID, "Playlists", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
                         folder(SPOTIFY_ID, "Spotify", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
                     )
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
@@ -551,22 +553,13 @@ class RadioService : MediaLibraryService() {
                     val items = favoriteRows + otherRows
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
-                RM_ID -> {
+                RM_ID, RM_RECENTS_ID, RM_FAVS_ID -> {
                     val library = RoadMusicLibrary(this@RadioService)
-                    val items = listOf(
-                        folder(RM_RECENTS_ID, "Reproducidas recientemente", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
-                        folder(RM_FAVS_ID, "♥ Favoritos", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
-                        folder(RM_PLAYLISTS_ID, "Mis playlists", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
-                    )
-                    return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
-                }
-                RM_RECENTS_ID, RM_FAVS_ID -> {
-                    val library = RoadMusicLibrary(this@RadioService)
-                    val tracks = if (parentId == RM_RECENTS_ID) library.recents() else library.favorites()
+                    val tracks = if (parentId == RM_FAVS_ID) library.favorites() else library.recents()
                     val items = tracks.map { track ->
                         library.rememberTrack(track)
                         track.toMediaItem()
-                    }.ifEmpty { listOf(noticeItem(if (parentId == RM_RECENTS_ID) "Todavía no hay canciones recientes" else "Guarda canciones con ♥ en RoadMusic")) }
+                    }.ifEmpty { listOf(noticeItem(if (parentId != RM_FAVS_ID) "Todavía no hay canciones recientes" else "Guarda canciones con ♥ en RoadMusic")) }
                     return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
                 }
                 RM_PLAYLISTS_ID -> {
@@ -684,7 +677,7 @@ class RadioService : MediaLibraryService() {
                 val item = when {
                     mediaId == RM_RECENTS_ID -> folder(RM_RECENTS_ID, "Reproducidas recientemente", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
                     mediaId == RM_FAVS_ID -> folder(RM_FAVS_ID, "♥ Favoritos", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
-                    mediaId == RM_PLAYLISTS_ID -> folder(RM_PLAYLISTS_ID, "Mis playlists", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
+                    mediaId == RM_PLAYLISTS_ID -> folder(RM_PLAYLISTS_ID, "Playlists", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
                     mediaId.startsWith(RM_PL_PREFIX) -> {
                         val name = playlistName(mediaId.removePrefix(RM_PL_PREFIX))
                             ?: return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
