@@ -333,10 +333,38 @@ class SpotifyClient(context: Context) {
 
     fun playItem(uri: String, type: String, deviceId: String? = null): Int {
         val token = accessToken() ?: return 401
-        val body = if (type == "track") JSONObject().put("uris", org.json.JSONArray().put(uri)).toString()
+        val body = if (type == "track") JSONObject().put("uris", org.json.JSONArray(listOf(uri) + radioTracks(token, uri))).toString()
                    else JSONObject().put("context_uri", uri).toString()
         val suffix = if (deviceId != null) "?device_id=" + URLEncoder.encode(deviceId, "UTF-8") else ""
         return request("PUT", "https://api.spotify.com/v1/me/player/play$suffix", token, body).first
+    }
+
+    /** Songs to keep playing after a single song, like a radio: similar ones, or your recent ones. */
+    private fun radioTracks(token: String, seedUri: String): List<String> {
+        val seedId = seedUri.substringAfterLast(':')
+        try {
+            val (status, body) = request("GET", "https://api.spotify.com/v1/recommendations?limit=30&seed_tracks=$seedId", token)
+            if (status in 200..299) {
+                val tracks = JSONObject(body).optJSONArray("tracks")
+                val found = if (tracks == null) emptyList() else
+                    (0 until tracks.length()).mapNotNull { tracks.optJSONObject(it)?.optString("uri") }.filter { it.isNotEmpty() && it != seedUri }
+                if (found.isNotEmpty()) return found
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            val (status, body) = request("GET", "https://api.spotify.com/v1/me/player/recently-played?limit=50", token)
+            if (status in 200..299) {
+                val items = JSONObject(body).optJSONArray("items")
+                if (items != null) {
+                    val uris = (0 until items.length()).mapNotNull { items.optJSONObject(it)?.optJSONObject("track")?.optString("uri") }
+                        .filter { it.startsWith("spotify:track:") && it != seedUri }.distinct()
+                    return uris.shuffled().take(30)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return emptyList()
     }
 
     /** Ids of devices Spotify can play on right now (phone first). Empty when none is awake. */
