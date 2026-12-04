@@ -298,9 +298,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(16), dp(8), dp(16), dp(8))
         }
-        val names = listOf("Radios", "Spotify", "RoadMusic", "Ajustes")
+        val names = listOf("Inicio", "Radios", "Spotify", "RoadMusic", "Ajustes")
         tabViews = names.mapIndexed { index, name ->
-            label(name, 14f, cMuted, true).apply {
+            label(name, 12f, cMuted, true).apply {
                 gravity = Gravity.CENTER
                 setPadding(0, dp(10), 0, dp(10))
                 isClickable = true
@@ -602,8 +602,8 @@ class MainActivity : Activity() {
         tab = index
         tabViews.forEachIndexed { i, view ->
             val on = i == index
-            val activeColor = if (index == 1) cGreen else cAccent
-            view.setTextColor(if (on) (if (index == 1) Color.WHITE else cOnAccent) else cMuted)
+            val activeColor = if (index == 2) cGreen else cAccent
+            view.setTextColor(if (on) (if (index == 2) Color.WHITE else cOnAccent) else cMuted)
             view.background = rounded(if (on) activeColor else cSurface, 14, if (on) null else cLine)
         }
         renderTab()
@@ -614,10 +614,65 @@ class MainActivity : Activity() {
         stationList = null
         updateRow = null
         when (tab) {
-            0 -> body.addView(radiosView())
-            1 -> body.addView(spotifyView())
-            2 -> body.addView(roadMusicView())
+            0 -> body.addView(homeView())
+            1 -> body.addView(radiosView())
+            2 -> body.addView(spotifyView())
+            3 -> body.addView(roadMusicView())
             else -> body.addView(settingsView())
+        }
+    }
+
+
+    // ---------- Home: most listened ----------
+
+    private var homeSpotify: List<SpotifySearchItem>? = null
+    private var homeSpotifyError: String? = null
+    private var homeSpotifyLoading = false
+
+    private fun homeView(): View {
+        val col = column()
+        col.addView(label("Inicio", 27f, cText, true))
+        col.addView(label("Lo que más escuchas", 12f, cMuted).apply { setPadding(0, dp(3), 0, dp(6)) })
+
+        col.addView(rmSectionTitle("Radios más escuchadas"))
+        val radios = PlayStats.top(this, "radio:", 5).mapNotNull { Stations.byId(it) }
+        if (radios.isEmpty()) col.addView(label("Escucha algunas radios y aparecerán aquí.", 12f, cMuted))
+        radios.forEach { col.addView(stationRow(it), lp(b = 8)) }
+
+        col.addView(rmSectionTitle("RoadMusic más escuchado"))
+        val tracks = PlayStats.top(this, "rm:", 6).mapNotNull { rmLibrary.track(it) }
+        if (tracks.isEmpty()) col.addView(label("Reproduce canciones en RoadMusic y aparecerán aquí.", 12f, cMuted))
+        tracks.forEach { col.addView(rmTrackRow(it, tracks), lp(b = 8)) }
+
+        col.addView(rmSectionTitle("Spotify más escuchado"))
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(box)
+        fillHomeSpotify(box)
+        if (spotify.isConnected && homeSpotify == null && !homeSpotifyLoading) {
+            homeSpotifyLoading = true
+            Thread {
+                try {
+                    val items = spotify.topTracks()
+                    homeSpotify = items
+                    homeSpotifyError = null
+                } catch (e: Exception) {
+                    homeSpotifyError = e.message ?: "No se pudo cargar Spotify."
+                }
+                homeSpotifyLoading = false
+                runOnUiThread { if (tab == 0) fillHomeSpotify(box) }
+            }.start()
+        }
+        return scroll(col)
+    }
+
+    private fun fillHomeSpotify(box: LinearLayout) {
+        box.removeAllViews()
+        when {
+            !spotify.isConnected -> box.addView(label("Conecta Spotify en Ajustes para ver tus canciones más escuchadas.", 12f, cMuted))
+            homeSpotifyError != null -> box.addView(label(homeSpotifyError ?: "", 12f, cMuted))
+            homeSpotify == null -> box.addView(label("Cargando tus canciones…", 12f, cMuted))
+            homeSpotify.isNullOrEmpty() -> box.addView(label("Todavía no hay canciones para mostrar.", 12f, cMuted))
+            else -> homeSpotify?.forEach { box.addView(spotifyResultRow(it), lp(b = 8)) }
         }
     }
 
@@ -794,7 +849,7 @@ class MainActivity : Activity() {
     private var rmSpotifyRecentLoading = false
     private var rmSpotifyRecentError: String? = null
 
-    private fun rmRefresh() { if (tab == 2) renderTab() }
+    private fun rmRefresh() { if (tab == 3) renderTab() }
 
     private fun roadMusicView(): View {
         val col = column()
@@ -982,7 +1037,7 @@ class MainActivity : Activity() {
                 rmSpotifyRecentError = e.message ?: "No se pudo leer el historial de Spotify."
             } finally {
                 rmSpotifyRecentLoading = false
-                runOnUiThread { if (tab == 2 && rmSection == 0) renderTab() }
+                runOnUiThread { if (tab == 3 && rmSection == 0) renderTab() }
             }
         }.start()
     }
@@ -1029,7 +1084,7 @@ class MainActivity : Activity() {
                 rmSpotifyRecentError = e.message ?: "No se pudo leer el historial de Spotify."
             } finally {
                 rmSpotifyRecentLoading = false
-                runOnUiThread { if (tab == 2 && rmSection == 0) renderTab() }
+                runOnUiThread { if (tab == 3 && rmSection == 0) renderTab() }
             }
         }.start()
     }
@@ -1696,7 +1751,7 @@ class MainActivity : Activity() {
                 spotifySearchError = e.message ?: "No se pudo buscar en Spotify."
             }
             spotifySearchLoading = false
-            runOnUiThread { if (tab == 1) renderTab() }
+            runOnUiThread { if (tab == 2) renderTab() }
         }.start()
     }
 
@@ -1711,7 +1766,7 @@ class MainActivity : Activity() {
                 recentMediaError = e.message ?: "Error al consultar Spotify"
             }
             recentMediaLoading = false
-            runOnUiThread { if (tab == 1) renderTab() }
+            runOnUiThread { if (tab == 2) renderTab() }
         }.start()
     }
 
@@ -1729,7 +1784,7 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 moodError = e.message ?: "No se pudo buscar en Spotify."
             }
-            runOnUiThread { if (tab == 1 && moodTitle == title) renderTab() }
+            runOnUiThread { if (tab == 2 && moodTitle == title) renderTab() }
         }.start()
     }
 
@@ -1896,7 +1951,7 @@ class MainActivity : Activity() {
                 recentError = e.message ?: "No se pudo cargar el historial."
             }
             recentLoading = false
-            runOnUiThread { if (tab == 1) renderTab() }
+            runOnUiThread { if (tab == 2) renderTab() }
         }.start()
     }
 
@@ -1951,7 +2006,7 @@ class MainActivity : Activity() {
                 spotifyDetailAlbums = spotify.artistAlbums(item.id)
             } catch (e: Exception) { spotifyDetailError = e.message ?: "No se pudo cargar el artista." }
             spotifyDetailLoading = false
-            runOnUiThread { if (tab == 1) renderTab() }
+            runOnUiThread { if (tab == 2) renderTab() }
         }.start()
     }
 
@@ -1961,7 +2016,7 @@ class MainActivity : Activity() {
             try { spotifyDetailTracks = spotify.albumTracks(item.id) }
             catch (e: Exception) { spotifyDetailError = e.message ?: "No se pudo cargar el álbum." }
             spotifyDetailLoading = false
-            runOnUiThread { if (tab == 1) renderTab() }
+            runOnUiThread { if (tab == 2) renderTab() }
         }.start()
     }
 
@@ -2688,13 +2743,13 @@ class MainActivity : Activity() {
     private fun goToCurrentArtist() {
         if (spotifyArtistId.isBlank()) { toast("Espera un momento, cargando la canción…"); return }
         val item = SpotifySearchItem(spotifyArtistId, spotifyArtistMain.ifBlank { spotifyArtist }, "", "spotify:artist:$spotifyArtistId", "artist", null)
-        closeSpotifyPlayer(); moodTitle = null; selectTab(1); openArtist(item)
+        closeSpotifyPlayer(); moodTitle = null; selectTab(2); openArtist(item)
     }
 
     private fun goToCurrentAlbum() {
         if (spotifyAlbumId.isBlank()) { toast("Espera un momento, cargando la canción…"); return }
         val item = SpotifySearchItem(spotifyAlbumId, spotifyAlbumName, spotifyArtistMain.ifBlank { spotifyArtist }, "spotify:album:$spotifyAlbumId", "album", spotifyImageUrl)
-        closeSpotifyPlayer(); moodTitle = null; selectTab(1); openAlbum(item)
+        closeSpotifyPlayer(); moodTitle = null; selectTab(2); openAlbum(item)
     }
 
     private fun showNowPlayingMenu(anchor: View) {
@@ -2935,7 +2990,7 @@ class MainActivity : Activity() {
                 playlistsError = e.message ?: "No se pudieron cargar tus playlists."
             }
             playlistsLoading = false
-            runOnUiThread { if (tab == 1) renderTab() }
+            runOnUiThread { if (tab == 2) renderTab() }
         }.start()
     }
 
@@ -2987,7 +3042,7 @@ class MainActivity : Activity() {
         val data = i?.data ?: return
         if (data.scheme == "cl.peugeotmedia" && data.host == "callback") {
             setIntent(Intent(Intent.ACTION_MAIN))
-            selectTab(1)
+            selectTab(2)
             toast("Conectando con Spotify…")
             Thread {
                 val error = try { spotify.handleRedirect(data) } catch (e: Exception) { "No se pudo completar la conexión" }
@@ -2995,7 +3050,7 @@ class MainActivity : Activity() {
                     if (error != null) toast(error) else toast("Spotify conectado")
                     playlists = null
                     playlistsError = null
-                    if (tab == 1) renderTab()
+                    if (tab == 2) renderTab()
                 }
             }.start()
         }

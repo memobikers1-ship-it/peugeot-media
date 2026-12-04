@@ -74,6 +74,8 @@ class RadioService : MediaLibraryService() {
                 exo.volume = if (spotify) 0f else 1f
                 if (spotify) startPolling()
                 val id = mediaItem?.mediaId
+                if (id != null && Stations.byId(id) != null) PlayStats.hit(this@RadioService, "radio:$id")
+                if (id != null && id.startsWith(RM_TRACK_PREFIX)) PlayStats.hit(this@RadioService, "rm:" + id.removePrefix(RM_TRACK_PREFIX))
                 if (id != null && (spotify || Stations.byId(id) != null)) {
                     getSharedPreferences("last_play", MODE_PRIVATE).edit().putString("id", id).apply()
                 }

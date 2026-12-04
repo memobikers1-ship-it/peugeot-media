@@ -258,6 +258,34 @@ class SpotifyClient(context: Context) {
      * Android Auto's host chooses the actual number of grid columns; this keeps
      * the recent-albums folder focused on the eight cover cards requested.
      */
+    private fun trackFrom(track: JSONObject): SpotifySearchItem {
+        val artists = track.optJSONArray("artists")
+        val names = if (artists == null) "" else (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.optString("name") }.joinToString(", ")
+        return SpotifySearchItem(track.optString("id"), track.optString("name"), names, track.optString("uri"), "track", pickImage(track.optJSONObject("album") ?: JSONObject()))
+    }
+
+    /** Your most listened songs: Spotify's own top list, or the ones repeated most in your recent history. */
+    @Throws(Exception::class)
+    fun topTracks(): List<SpotifySearchItem> {
+        val token = accessToken() ?: throw IllegalStateException("Tu sesión de Spotify venció. Vuelve a conectar.")
+        val (topStatus, topBody) = request("GET", "https://api.spotify.com/v1/me/top/tracks?limit=8&time_range=short_term", token)
+        if (topStatus in 200..299) {
+            val arr = JSONObject(topBody).optJSONArray("items")
+            if (arr != null && arr.length() > 0) return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { trackFrom(it) }
+        }
+        val (status, body) = request("GET", "https://api.spotify.com/v1/me/player/recently-played?limit=50", token)
+        if (status !in 200..299) throw IllegalStateException("No se pudo cargar lo más escuchado (código $status)")
+        val arr = JSONObject(body).optJSONArray("items") ?: return emptyList()
+        val counts = LinkedHashMap<String, Pair<SpotifySearchItem, Int>>()
+        for (i in 0 until arr.length()) {
+            val track = arr.optJSONObject(i)?.optJSONObject("track") ?: continue
+            val item = trackFrom(track)
+            val prev = counts[item.uri]
+            counts[item.uri] = item to ((prev?.second ?: 0) + 1)
+        }
+        return counts.values.sortedByDescending { it.second }.take(8).map { it.first }
+    }
+
     @Throws(Exception::class)
     fun recentlyPlayedMedia(): List<SpotifySearchItem> {
         val token = accessToken() ?: throw IllegalStateException("Tu sesión de Spotify venció. Vuelve a conectar.")
@@ -532,6 +560,6 @@ class SpotifyClient(context: Context) {
         private const val TOKEN_URL = "https://accounts.spotify.com/api/token"
         private const val B64 = Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
         private const val SCOPES =
-            "playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state user-read-recently-played user-library-read user-library-modify"
+            "playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state user-read-recently-played user-library-read user-library-modify user-top-read"
     }
 }
