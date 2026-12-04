@@ -155,7 +155,7 @@ class MainActivity : Activity() {
     private var downloadedId: Long = -1L
     private var inForeground = false
     private var currentVersion = "0.0.0"
-    private val updateJsonUrl = "https://raw.githubusercontent.com/memobikers1-ship-it/peugeot-media/main/latest.json"
+    private val updateJsonUrl = "https://api.github.com/repos/memobikers1-ship-it/peugeot-media/releases/latest"
     private val apkUrl = "https://github.com/memobikers1-ship-it/peugeot-media/releases/latest/download/app-release.apk"
     private val downloadReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -1511,9 +1511,11 @@ class MainActivity : Activity() {
                 connection.readTimeout = 10000
                 connection.setRequestProperty("Cache-Control", "no-cache, no-store")
                 connection.setRequestProperty("Pragma", "no-cache")
+                connection.setRequestProperty("Accept", "application/vnd.github+json")
+                connection.setRequestProperty("User-Agent", "OnTheRoadMedia")
                 val data = connection.inputStream.bufferedReader().use { it.readText() }
                 connection.disconnect()
-                val latest = JSONObject(data).getString("version").trim()
+                val latest = JSONObject(data).getString("tag_name").trim().removePrefix("v")
                 val newer = compareVersions(latest, currentVersion) > 0
                 runOnUiThread {
                     setUpdateText(if (newer) "Nueva actualización disponible · $latest" else "Buscar actualizaciones")
