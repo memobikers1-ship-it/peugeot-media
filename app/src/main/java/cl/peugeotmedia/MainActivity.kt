@@ -787,11 +787,10 @@ class MainActivity : Activity() {
 
     private fun roadMusicView(): View {
         val col = column()
-        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         val title = when (rmSection) {
             1 -> "Buscar"
             2 -> "Tu biblioteca"
-            else -> if (hour < 12) "Buenos días" else if (hour < 20) "Buenas tardes" else "Buenas noches"
+            else -> "RoadMusic"
         }
         col.addView(label(title, 27f, cText, true))
         col.addView(label("Tu música para cada camino", 12f, cMuted).apply { setPadding(0, dp(3), 0, dp(14)) })
@@ -907,8 +906,7 @@ class MainActivity : Activity() {
         val styleScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val styleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val styles = listOf(Triple("🎸", "Rock", "Rock"), Triple("🎤", "Pop", "Pop"),
-            Triple("🌙", "Chill", "Lo-Fi"), Triple("⚡", "Electrónica", "Electronic"),
-            Triple("♥", "Mis favoritas", ""), Triple("◷", "Recientes", ""))
+            Triple("🌙", "Chill", "Lo-Fi"), Triple("⚡", "Electrónica", "Electronic"))
         styles.forEach { (emoji, name, genre) ->
             val selected = genre.isNotEmpty() && rmGenre == genre
             val tile = LinearLayout(this).apply {
@@ -929,34 +927,6 @@ class MainActivity : Activity() {
         }
         styleScroll.addView(styleRow)
         col.addView(styleScroll, lp(b = 8))
-
-        val quick = rmLibrary.favorites().take(6)
-        col.addView(label("BASADO EN TUS GUSTOS", 10f, rmAccent, true).apply { setPadding(0, dp(18), 0, 0) })
-        col.addView(rmSectionTitle("Selección rápida"))
-        if (quick.isNotEmpty()) {
-            quick.chunked(2).forEach { pair ->
-                val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                pair.forEachIndexed { i, t ->
-                    val item = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        background = ripple(rounded(cSurface, 12, cLine))
-                        isClickable = true
-                        setOnClickListener { rmPlay(t, quick) }
-                    }
-                    val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-                    item.addView(cover, LinearLayout.LayoutParams(dp(58), dp(58)))
-                    t.artworkUrl?.let { loadImage(it, cover) }
-                    item.addView(label(t.title, 11f, cText, true).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(8), 0, dp(6), 0) },
-                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    r.addView(item, LinearLayout.LayoutParams(0, dp(58), 1f).apply { if (i > 0) leftMargin = dp(8) })
-                }
-                if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, dp(58), 1f).apply { leftMargin = dp(8) })
-                col.addView(r, lp(b = 8))
-            }
-        } else {
-            col.addView(label("Guarda canciones con el corazón y aparecerán aquí.", 12f, cMuted))
-        }
 
         val discover = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf("Álbumes" to 1, "Artistas" to 2, "Playlists" to 3).forEach { (name, type) ->
