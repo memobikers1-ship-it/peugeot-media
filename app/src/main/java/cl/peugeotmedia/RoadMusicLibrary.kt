@@ -1,0 +1,96 @@
+package cl.peugeotmedia
+
+import android.content.Context
+import android.net.Uri
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * RoadMusic's own track model and local library.
+ *
+ * A playable item must be an HTTPS audio URL supplied by a source that is
+ * authorized to provide direct playback. Short-lived stream URLs are not saved.
+ */
+data class RoadMusicTrack(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val artworkUrl: String? = null,
+    val streamUrl: String
+) {
+    fun toMediaItem(): MediaItem {
+        val uri = Uri.parse(streamUrl)
+        require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
+            "RoadMusic necesita una URL HTTPS de audio válida."
+        }
+        val metadata = MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(artist)
+            .setAlbumTitle(album)
+            .setIsPlayable(true)
+            .setIsBrowsable(false)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            .apply {
+                if (!artworkUrl.isNullOrBlank()) {
+                    val art = Uri.parse(artworkUrl)
+                    if (art.scheme.equals("https", true) && !art.host.isNullOrBlank()) {
+                        setArtworkUri(art)
+                    }
+                }
+            }
+            .build()
+        return MediaItem.Builder()
+            .setMediaId("roadmusic:$id")
+            .setUri(uri)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+}
+
+/** Local favorites only; expiring stream URLs are deliberately never persisted. */
+class RoadMusicLibrary(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("roadmusic_library", Context.MODE_PRIVATE)
+
+    fun favoriteIds(): Set<String> = prefs.getStringSet(KEY_FAVORITES, emptySet())?.toSet() ?: emptySet()
+
+    fun isFavorite(trackId: String): Boolean = trackId in favoriteIds()
+
+    fun setFavorite(trackId: String, favorite: Boolean) {
+        val updated = favoriteIds().toMutableSet()
+        if (favorite) updated.add(trackId) else updated.remove(trackId)
+        prefs.edit().putStringSet(KEY_FAVORITES, updated).apply()
+    }
+
+    fun savePlaylist(name: String, trackIds: List<String>) {
+        val cleanName = name.trim()
+        require(cleanName.isNotEmpty()) { "La playlist necesita un nombre." }
+        val playlists = readPlaylists()
+        playlists.put(cleanName, JSONArray(trackIds.distinct()))
+        prefs.edit().putString(KEY_PLAYLISTS, playlists.toString()).apply()
+    }
+
+    fun playlistTrackIds(name: String): List<String> =
+        readPlaylists().optJSONArray(name)?.let { array ->
+            (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
+        } ?: emptyList()
+
+    fun playlistNames(): List<String> {
+        val playlists = readPlaylists()
+        return (0 until playlists.length()).map { playlists.names()?.optString(it).orEmpty() }
+            .filter(String::isNotBlank)
+    }
+
+    private fun readPlaylists(): JSONObject = try {
+        JSONObject(prefs.getString(KEY_PLAYLISTS, "{}") ?: "{}")
+    } catch (_: Exception) {
+        JSONObject()
+    }
+
+    private companion object {
+        const val KEY_FAVORITES = "favorite_track_ids"
+        const val KEY_PLAYLISTS = "playlists"
+    }
+}
