@@ -1,4 +1,5 @@
 name: RoadMusic NewPipe 0.9.37 preview APK
+# Registered on the default branch for Actions discovery
 
 on:
   workflow_dispatch:
