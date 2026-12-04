@@ -42,7 +42,8 @@ object StationRepository {
         if (found.urls.isNotEmpty()) {
             prefs.edit()
                 .putString(station.id, JSONArray(found.urls).toString())
-                .putString(station.id + "_icon", found.icon)
+                .putString(station.id + "_icon", found.icons.firstOrNull() ?: "")
+                .putString(station.id + "_icons", JSONArray(found.icons).toString())
                 .putLong(station.id + "_ts", System.currentTimeMillis())
                 .apply()
         }
@@ -50,11 +51,13 @@ object StationRepository {
     }
 
     /** Logo address of a station, when the radio directory has one. */
-    fun icon(context: Context, station: Station): String? =
-        context.getSharedPreferences("radio_cache", Context.MODE_PRIVATE)
-            .getString(station.id + "_icon", null)?.takeIf { it.startsWith("http") }
+    fun icons(context: Context, station: Station): List<String> {
+        val json = context.getSharedPreferences("radio_cache", Context.MODE_PRIVATE).getString(station.id + "_icons", null)
+            ?: return emptyList()
+        return parse(json).filter { it.startsWith("http") }
+    }
 
-    private class Found(val urls: List<String>, val icon: String)
+    private class Found(val urls: List<String>, val icons: List<String>)
 
     private fun refreshAsync(context: Context, station: Station) {
         if (!inFlight.add(station.id)) return
@@ -67,11 +70,12 @@ object StationRepository {
     fun prefetch(context: Context) {
         val prefs = context.getSharedPreferences("radio_cache", Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        val pending = Stations.all.filter { now - prefs.getLong(it.id + "_ts", 0L) >= TTL_MS || !prefs.contains(it.id + "_icon") }
+        val pending = Stations.all.filter { now - prefs.getLong(it.id + "_ts", 0L) >= TTL_MS || !prefs.contains(it.id + "_icons") }
         if (pending.isEmpty()) return
         val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
         pending.forEach { station -> pool.execute { try { refresh(context, station) } catch (_: Exception) { } } }
         pool.shutdown()
+        pool.awaitTermination(60, java.util.concurrent.TimeUnit.SECONDS)
     }
 
     private fun merge(station: Station, dynamic: List<String>): List<String> =
@@ -87,7 +91,7 @@ object StationRepository {
             val found = query(q)
             if (found.urls.isNotEmpty()) return found
         }
-        return Found(emptyList(), "")
+        return Found(emptyList(), emptyList())
     }
 
     private fun query(name: String): Found {
@@ -104,20 +108,25 @@ object StationRepository {
                 connection.disconnect()
                 val array = JSONArray(body)
                 val out = ArrayList<String>()
-                var icon = ""
+                val icons = ArrayList<String>()
+                val fallbacks = ArrayList<String>()
                 for (i in 0 until array.length()) {
                     val item = array.getJSONObject(i)
                     if (!normalize(item.optString("name")).contains(wanted)) continue
                     if (item.optInt("lastcheckok", 1) != 1) continue
                     val url = item.optString("url_resolved").ifEmpty { item.optString("url") }
                     if (url.isNotEmpty()) out.add(url)
-                    if (icon.isEmpty()) icon = item.optString("favicon")
+                    val favicon = item.optString("favicon")
+                    if (favicon.startsWith("http")) icons.add(favicon)
+                    val home = item.optString("homepage")
+                    val domain = try { java.net.URI(home).host } catch (_: Exception) { null }
+                    if (!domain.isNullOrEmpty()) fallbacks.add("https://www.google.com/s2/favicons?sz=128&domain=" + domain)
                     if (out.size >= 4) break
                 }
-                return Found(out, icon)
+                return Found(out, (icons + fallbacks).distinct().take(6))
             } catch (_: Exception) {
             }
         }
-        return Found(emptyList(), "")
+        return Found(emptyList(), emptyList())
     }
 }

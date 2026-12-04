@@ -47,26 +47,32 @@ object Logos {
 
     fun ensure(context: Context, station: Station) {
         if (file(context, station).exists()) return
-        val url = StationRepository.icon(context, station) ?: return
+        for (url in StationRepository.icons(context, station)) {
+            if (download(context, station, url)) return
+        }
+    }
+
+    private fun download(context: Context, station: Station, url: String): Boolean {
         try {
             val connection = URL(url).openConnection() as HttpURLConnection
             connection.connectTimeout = 4000
             connection.readTimeout = 6000
-            connection.setRequestProperty("User-Agent", "OnTheRoadMedia")
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 OnTheRoadMedia")
             connection.instanceFollowRedirects = true
             val bytes = connection.inputStream.use { it.readBytes() }
             connection.disconnect()
-            if (bytes.isEmpty() || bytes.size > 3_000_000) return
+            if (bytes.isEmpty() || bytes.size > 3_000_000) return false
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth < 32 || bounds.outHeight < 32) return false
             var sample = 1
             while (bounds.outWidth / (sample * 2) >= SIZE) sample *= 2
             val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-                ?: return
+                ?: return false
             val out = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(out)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-            paint.color = 0xFF1B1F26.toInt()
+            paint.color = 0xFFFFFFFF.toInt()
             canvas.drawRoundRect(RectF(0f, 0f, SIZE.toFloat(), SIZE.toFloat()), 40f, 40f, paint)
             val box = SIZE * 0.84f
             val scale = minOf(box / source.width, box / source.height)
@@ -78,13 +84,15 @@ object Logos {
             val png = ByteArrayOutputStream()
             out.compress(Bitmap.CompressFormat.PNG, 100, png)
             file(context, station).writeBytes(png.toByteArray())
+            return true
         } catch (_: Exception) {
+            return false
         }
     }
 
     /** Downloads every missing logo, four at a time. Blocking. */
     fun prefetchAll(context: Context) {
-        val pending = Stations.all.filter { !file(context, it).exists() && StationRepository.icon(context, it) != null }
+        val pending = Stations.all.filter { !file(context, it).exists() && StationRepository.icons(context, it).isNotEmpty() }
         if (pending.isEmpty()) return
         val pool = Executors.newFixedThreadPool(4)
         pending.forEach { station -> pool.execute { ensure(context, station) } }
