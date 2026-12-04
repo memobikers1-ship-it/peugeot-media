@@ -450,19 +450,23 @@ class RadioService : MediaLibraryService() {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             } catch (_: Exception) { }
-            for (i in 0 until 5) {
-                try { Thread.sleep(2000) } catch (_: InterruptedException) { }
+            for (i in 0 until 12) {
+                try { Thread.sleep(1000) } catch (_: InterruptedException) { }
                 device = spotify.devices().firstOrNull()
                 if (device != null) break
             }
         }
         if (device != null) {
-            spotify.transfer(device)
-            try { Thread.sleep(700) } catch (_: InterruptedException) { }
+            // Playing with a device id wakes it up directly; transfer only if Spotify refuses.
             code = send(device)
             if (code == 404) {
-                try { Thread.sleep(1500) } catch (_: InterruptedException) { }
-                send(device)
+                spotify.transfer(device)
+                try { Thread.sleep(700) } catch (_: InterruptedException) { }
+                code = send(device)
+                if (code == 404) {
+                    try { Thread.sleep(1500) } catch (_: InterruptedException) { }
+                    send(device)
+                }
             }
         }
     }

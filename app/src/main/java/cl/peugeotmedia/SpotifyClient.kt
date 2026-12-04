@@ -328,10 +328,27 @@ class SpotifyClient(context: Context) {
 
     fun playItem(uri: String, type: String, deviceId: String? = null): Int {
         val token = accessToken() ?: return 401
-        val body = if (type == "track") JSONObject().put("uris", org.json.JSONArray(listOf(uri) + radioTracks(token, uri))).toString()
+        val body = if (type == "track") JSONObject().put("uris", org.json.JSONArray().put(uri)).toString()
                    else JSONObject().put("context_uri", uri).toString()
         val suffix = if (deviceId != null) "?device_id=" + URLEncoder.encode(deviceId, "UTF-8") else ""
-        return request("PUT", "https://api.spotify.com/v1/me/player/play$suffix", token, body).first
+        val code = request("PUT", "https://api.spotify.com/v1/me/player/play$suffix", token, body).first
+        if (type == "track" && code in 200..299) {
+            // The song starts first; the "radio" songs are queued behind it in the background.
+            Thread {
+                try {
+                    Thread.sleep(1500)
+                    queueRadio(token, uri, deviceId)
+                } catch (_: Exception) { }
+            }.start()
+        }
+        return code
+    }
+
+    private fun queueRadio(token: String, seedUri: String, deviceId: String?) {
+        for (track in radioTracks(token, seedUri).take(12)) {
+            val device = if (deviceId != null) "&device_id=" + URLEncoder.encode(deviceId, "UTF-8") else ""
+            request("POST", "https://api.spotify.com/v1/me/player/queue?uri=" + URLEncoder.encode(track, "UTF-8") + device, token)
+        }
     }
 
     /** Songs to keep playing after a single song, like a radio: similar ones, or your recent ones. */
