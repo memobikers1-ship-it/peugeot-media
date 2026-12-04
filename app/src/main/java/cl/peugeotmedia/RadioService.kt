@@ -749,7 +749,7 @@ class RadioService : MediaLibraryService() {
         const val RM_FAVS_ID = "roadmusic:favorites"
         const val RM_PLAYLISTS_ID = "roadmusic:playlists"
         const val RM_PL_PREFIX = "roadmusic:playlist:"
-        const val RM_TRACK_PREFIX = "roadmusic:"
+        const val RM_TRACK_PREFIX = "roadmusic:track:"
         const val SPOTIFY_ID = "spotify"
         const val RECENT_ID = "sprecent"
         const val SONGS_ID = "spsongs"
