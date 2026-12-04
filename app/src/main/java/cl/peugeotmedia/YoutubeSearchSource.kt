@@ -1,0 +1,111 @@
+package cl.peugeotmedia
+
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.downloader.Downloader
+import org.schabi.newpipe.extractor.downloader.Request
+import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.StreamType
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Metadata-only YouTube search. Does not resolve or download media streams. */
+data class YoutubeSearchResult(
+    val url: String,
+    val title: String,
+    val uploader: String,
+    val thumbnailUrl: String?,
+    val durationSeconds: Long
+)
+
+class YoutubeSearchSource {
+    fun search(query: String, limit: Int = 20): List<YoutubeSearchResult> {
+        val clean = query.trim().take(160)
+        require(clean.isNotEmpty()) { "Escribe una canción o artista." }
+        initialize()
+        val service = ServiceList.YouTube
+        val handler = service.searchQHFactory.fromQuery(clean, listOf("videos"), "")
+        val info = SearchInfo.getInfo(service, handler)
+        return info.relatedItems
+            .filterIsInstance<StreamInfoItem>()
+            .filter { it.streamType == StreamType.VIDEO_STREAM || it.streamType == StreamType.AUDIO_STREAM }
+            .map { item ->
+                YoutubeSearchResult(
+                    url = item.url,
+                    title = item.name,
+                    uploader = item.uploaderName.orEmpty(),
+                    thumbnailUrl = item.thumbnails.maxByOrNull { it.height }?.url,
+                    durationSeconds = item.duration.coerceAtLeast(0)
+                )
+            }
+            .distinctBy { it.url }
+            .take(limit.coerceIn(1, 30))
+    }
+
+    private fun initialize() {
+        if (initialized) return
+        synchronized(LOCK) {
+            if (!initialized) {
+                NewPipe.init(ExtractorHttpDownloader())
+                initialized = true
+            }
+        }
+    }
+
+    private class ExtractorHttpDownloader : Downloader() {
+        override fun execute(request: Request): Response {
+            val connection = URL(request.url()).openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = request.httpMethod()
+                connection.connectTimeout = 15000
+                connection.readTimeout = 20000
+                connection.instanceFollowRedirects = true
+                connection.setRequestProperty("User-Agent", USER_AGENT)
+                request.headers().forEach { (name, values) ->
+                    if (values.isNotEmpty()) connection.setRequestProperty(name, values.joinToString(","))
+                }
+                val payload = request.dataToSend()
+                if (payload != null && request.httpMethod() !in listOf("GET", "HEAD")) {
+                    connection.doOutput = true
+                    connection.outputStream.use { it.write(payload) }
+                }
+                val code = connection.responseCode
+                if (code == 429) throw ReCaptchaException("YouTube request rate limited", request.url())
+                val stream = if (code >= 400) connection.errorStream else connection.inputStream
+                val body = stream?.use { input ->
+                    val output = ByteArrayOutputStream()
+                    input.copyTo(output)
+                    output.toString(Charsets.UTF_8.name())
+                }.orEmpty()
+                return Response(
+                    code,
+                    connection.responseMessage.orEmpty(),
+                    connection.headerFields.filterKeys { it != null },
+                    body,
+                    connection.url.toString()
+                )
+            } catch (e: ReCaptchaException) {
+                throw e
+            } catch (e: IOException) {
+                throw e
+            } finally {
+                connection.disconnect()
+            }
+        }
+
+        companion object {
+            private const val USER_AGENT =
+                "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36"
+        }
+    }
+
+    companion object {
+        private val LOCK = Any()
+        @Volatile private var initialized = false
+    }
+}
