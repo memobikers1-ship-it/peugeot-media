@@ -849,6 +849,8 @@ class MainActivity : Activity() {
     private var rmSpotifyRecent: List<RoadMusicTrack>? = null
     private var rmSpotifyRecentLoading = false
     private var rmSpotifyRecentError: String? = null
+    private var rmSpotifyCollections: List<SpotifySearchItem>? = null
+    private var rmSpotifyCollectionsLoading = false
 
     private fun rmRefresh() { if (tab == 3) renderTab() }
 
@@ -924,7 +926,7 @@ class MainActivity : Activity() {
         head.addView(label("Actualizar", 13f, rmAccent, true).apply {
             setPadding(dp(8), dp(8), dp(8), dp(8))
             isClickable = true
-            setOnClickListener { rmSpotifyRecent = null; rmSpotifyTop = null; rmRefresh() }
+            setOnClickListener { rmSpotifyRecent = null; rmSpotifyTop = null; rmSpotifyCollections = null; rmRefresh() }
         })
         col.addView(head, lp(b = 12))
 
@@ -982,42 +984,41 @@ class MainActivity : Activity() {
 
         val spotifyOn = ::spotify.isInitialized && spotify.isConnected
         val recent = (rmLibrary.recents() + (rmSpotifyRecent ?: emptyList())).distinctBy { it.id }
+        rmLoadSpotifyCollections()
+        val collections = (rmLibrary.recentCollections() + (rmSpotifyCollections ?: emptyList()).map { rmCollectionFromSpotify(it) })
+            .distinctBy { it.key }
         col.addView(label("PARA TI", 11f, rmAccent, true).apply { letterSpacing = 0.14f; setPadding(0, dp(6), 0, 0) })
         col.addView(label("Continúa escuchando", 24f, cText, true).apply { setPadding(0, 0, 0, dp(12)) })
-        if (recent.isNotEmpty()) {
+        if (collections.isNotEmpty()) {
             val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
             val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            recent.take(10).forEach { t ->
-                val box = FrameLayout(this).apply {
-                    background = rounded(cSurface2, 22)
-                    clipToOutline = true
-                    outlineProvider = object : ViewOutlineProvider() {
-                        override fun getOutline(view: View, outline: Outline) { outline.setRoundRect(0, 0, view.width, view.height, dp(22).toFloat()) }
-                    }
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener { rmPlay(t, recent) }
-                }
-                val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-                box.addView(cover, FrameLayout.LayoutParams(-1, -1))
-                t.artworkUrl?.let { loadImage(it, cover) }
-                box.addView(View(this).apply {
-                    background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.TRANSPARENT, Color.parseColor("#CC000000")))
-                }, FrameLayout.LayoutParams(-1, dp(110), Gravity.BOTTOM))
-                val txt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(14), dp(12)) }
-                txt.addView(label(t.title, 17f, Color.WHITE, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                if (t.artist.isNotBlank()) txt.addView(label(t.artist, 13f, Color.parseColor("#D0D3D9")).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                box.addView(txt, FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-                line.addView(box, LinearLayout.LayoutParams(dp(190), dp(190)).apply { rightMargin = dp(12) })
+            collections.take(12).forEach { c ->
+                line.addView(rmCoverCard(c.title, c.subtitle, c.imageUrl, rmCollectionBadge(c)) { rmOpenCollection(c) },
+                    LinearLayout.LayoutParams(dp(190), dp(190)).apply { rightMargin = dp(12) })
             }
             hs.addView(line)
             col.addView(hs, lp(b = 20))
         } else {
             col.addView(label(
-                if (spotifyOn && rmSpotifyRecentLoading) "Importando lo que escuchas en Spotify…"
-                else if (spotifyOn) "Cuando escuches música aparecerá aquí."
-                else "Conecta Spotify en su pestaña para ver aquí lo que escuchas.",
+                if (spotifyOn && rmSpotifyCollectionsLoading) "Cargando tus playlists y discos…"
+                else "Cuando escuches una playlist o un disco, aparecerá aquí.",
                 13f, cMuted).apply { setPadding(0, 0, 0, dp(14)) })
+        }
+
+        if (recent.isNotEmpty()) {
+            col.addView(label("Canciones recientes", 19f, cText, true).apply { setPadding(0, 0, 0, dp(10)) })
+            val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            recent.take(10).forEach { t ->
+                line.addView(rmCoverCard(t.title, t.artist, t.artworkUrl, null) { rmPlay(t, recent) },
+                    LinearLayout.LayoutParams(dp(140), dp(140)).apply { rightMargin = dp(10) })
+            }
+            hs.addView(line)
+            col.addView(hs, lp(b = 20))
+        } else if (spotifyOn && rmSpotifyRecentLoading) {
+            col.addView(label("Importando lo que escuchas en Spotify…", 13f, cMuted).apply { setPadding(0, 0, 0, dp(14)) })
+        } else if (!spotifyOn) {
+            col.addView(label("Conecta Spotify en su pestaña para ver aquí lo que escuchas.", 13f, cMuted).apply { setPadding(0, 0, 0, dp(14)) })
         }
 
         val quick = (rmSpotifyTop ?: emptyList()).ifEmpty { rmSpotifyRecent ?: emptyList() }
@@ -1096,6 +1097,117 @@ class MainActivity : Activity() {
             rmSection = 2; rmPlaylist = null; rmLibTab = 2; rmRefresh()
         }, LinearLayout.LayoutParams(0, dp(126), 1f).apply { leftMargin = dp(6) })
         col.addView(access, lp(b = 14))
+    }
+
+    private fun rmCoverCard(title: String, subtitle: String, imageUrl: String?, badge: String?, onClick: () -> Unit): View {
+        val box = FrameLayout(this).apply {
+            background = rounded(cSurface2, 22)
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) { outline.setRoundRect(0, 0, view.width, view.height, dp(22).toFloat()) }
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.parseColor("#292344")) }
+        box.addView(cover, FrameLayout.LayoutParams(-1, -1))
+        imageUrl?.let { loadImage(it, cover) }
+        box.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.TRANSPARENT, Color.parseColor("#CC000000")))
+        }, FrameLayout.LayoutParams(-1, dp(110), Gravity.BOTTOM))
+        if (badge != null) {
+            box.addView(label(badge, 10f, Color.WHITE, true).apply {
+                letterSpacing = 0.08f
+                background = rounded(Color.parseColor("#99000000"), 10)
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
+                leftMargin = dp(10); topMargin = dp(10)
+            })
+        }
+        val txt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(14), dp(12)) }
+        txt.addView(label(title, 16f, Color.WHITE, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        if (subtitle.isNotBlank()) txt.addView(label(subtitle, 12f, Color.parseColor("#D0D3D9")).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        box.addView(txt, FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        return box
+    }
+
+    private fun rmCollectionBadge(c: RoadMusicCollection) = when (c.kind) {
+        RoadMusicCollection.SPOTIFY_ALBUM -> "ÁLBUM"
+        RoadMusicCollection.LOCAL -> "MI PLAYLIST"
+        else -> "PLAYLIST"
+    }
+
+    private fun rmCollectionFromSpotify(item: SpotifySearchItem) = RoadMusicCollection(
+        kind = if (item.type == "album") RoadMusicCollection.SPOTIFY_ALBUM else RoadMusicCollection.SPOTIFY_PLAYLIST,
+        ref = item.id, title = item.name, subtitle = item.subtitle, imageUrl = item.imageUrl
+    )
+
+    private fun rmLoadSpotifyCollections() {
+        if (!::spotify.isInitialized || !spotify.isConnected || rmSpotifyCollections != null || rmSpotifyCollectionsLoading) return
+        rmSpotifyCollectionsLoading = true
+        Thread {
+            try { rmSpotifyCollections = spotify.recentlyPlayedCollections() }
+            catch (_: Exception) { rmSpotifyCollections = emptyList() }
+            finally {
+                rmSpotifyCollectionsLoading = false
+                runOnUiThread { if (tab == 3 && rmSection == 0) renderTab() }
+            }
+        }.start()
+    }
+
+    private var rmCollectionLoading = false
+
+    private fun rmOpenCollection(c: RoadMusicCollection) {
+        when (c.kind) {
+            RoadMusicCollection.YT -> {
+                rmRemotePlaylist = YoutubePlaylistResult(c.ref, c.title, c.subtitle, c.imageUrl, 0)
+                rmRemotePlaylistDetails = null; rmRemotePlaylistLoading = false
+                rmSection = 1; rmRefresh()
+            }
+            RoadMusicCollection.LOCAL -> { rmSection = 2; rmPlaylist = c.ref; rmRefresh() }
+            else -> rmPlaySpotifyCollection(c)
+        }
+    }
+
+    /** Toma las canciones del álbum/playlist de Spotify, las busca en YouTube y las reproduce en RoadMusic. */
+    private fun rmPlaySpotifyCollection(c: RoadMusicCollection) {
+        if (!::spotify.isInitialized || !spotify.isConnected) { toast("Conecta Spotify para abrir esta lista."); return }
+        if (rmCollectionLoading) { toast("Ya estoy preparando una lista…"); return }
+        rmCollectionLoading = true
+        toast("Preparando \"${c.title}\"…")
+        Thread {
+            try {
+                val items = if (c.kind == RoadMusicCollection.SPOTIFY_ALBUM) spotify.albumTracks(c.ref) else spotify.playlistTracks(c.ref)
+                val wanted = items.take(25)
+                val pool = java.util.concurrent.Executors.newFixedThreadPool(5)
+                val futures = wanted.map { item ->
+                    pool.submit<RoadMusicTrack?> {
+                        try {
+                            val match = YoutubeSearchSource().search((item.name + " " + item.subtitle).trim(), 5).firstOrNull()
+                            match?.let {
+                                RoadMusicTrack(id = it.url, title = item.name, artist = item.subtitle,
+                                    album = if (c.kind == RoadMusicCollection.SPOTIFY_ALBUM) c.title else "",
+                                    artworkUrl = item.imageUrl ?: c.imageUrl ?: it.thumbnailUrl, streamUrl = it.url)
+                            }
+                        } catch (_: Exception) { null }
+                    }
+                }
+                val tracks = futures.mapNotNull { try { it.get() } catch (_: Exception) { null } }.distinctBy { it.id }
+                pool.shutdown()
+                runOnUiThread {
+                    rmCollectionLoading = false
+                    if (tracks.isEmpty()) toast("No encontré las canciones de esta lista.")
+                    else {
+                        rmLibrary.addRecentCollection(c)
+                        rmPlay(tracks.first(), tracks)
+                        rmRefresh()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { rmCollectionLoading = false; toast(e.message?.take(140) ?: "No se pudo abrir la lista.") }
+            }
+        }.start()
     }
 
     private fun rmLoadSpotifyRecentForHome() {
@@ -1214,6 +1326,10 @@ class MainActivity : Activity() {
                     toast(e.message ?: "No se pudo guardar la playlist.")
                 }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val ytCollection = RoadMusicCollection(RoadMusicCollection.YT, details.playlist.url, details.playlist.title,
+                details.playlist.uploader, details.playlist.thumbnailUrl ?: remoteTracks.firstOrNull()?.artworkUrl)
+            rmPlayingCollection = ytCollection
+            rmLibrary.addRecentCollection(ytCollection)   // con solo abrirla ya queda en "Para ti"
             actions.addView(rmChip("⤮  Aleatorio", false) {
                 val mixed = remoteTracks.shuffled()
                 mixed.firstOrNull()?.let { rmPlay(it, mixed) }
@@ -1356,6 +1472,9 @@ class MainActivity : Activity() {
             col.addView(rmChip("‹  Volver", false) { rmPlaylist = null; rmRefresh() }, lp(b = 10))
             col.addView(rmSectionTitle(pl))
             val items = rmLibrary.playlistTracks(pl)
+            rmPlayingCollection = RoadMusicCollection(RoadMusicCollection.LOCAL, pl, pl,
+                "${items.size} canciones", items.firstOrNull()?.artworkUrl)
+            rmLibrary.addRecentCollection(rmPlayingCollection!!)   // con solo abrirla ya queda en "Para ti"
             if (items.isNotEmpty()) {
                 val libActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
                 libActions.addView(rmChip("⤮  Aleatorio", false) {
@@ -1410,7 +1529,15 @@ class MainActivity : Activity() {
             }.setNegativeButton("Cancelar", null).show()
     }
 
+    /** Playlist abierta en pantalla; si se reproduce desde ella, queda en "Para ti". */
+    private var rmPlayingCollection: RoadMusicCollection? = null
+
     private fun rmPlay(t: RoadMusicTrack, queue: List<RoadMusicTrack> = listOf(t)) {
+        val open = rmPlayingCollection
+        val fromOpenList = tab == 3 && open != null && queue.size > 1 && (
+            (open.kind == RoadMusicCollection.YT && rmSection == 1 && rmRemotePlaylistDetails?.playlist?.url == open.ref) ||
+            (open.kind == RoadMusicCollection.LOCAL && rmSection == 2 && rmPlaylist == open.ref))
+        if (fromOpenList) rmLibrary.addRecentCollection(open!!)
         rmQueue = queue.distinctBy { it.id }.ifEmpty { listOf(t) }
         rmQueueIndex = rmQueue.indexOfFirst { it.id == t.id }.takeIf { it >= 0 } ?: 0
         rmStartTrack(t)

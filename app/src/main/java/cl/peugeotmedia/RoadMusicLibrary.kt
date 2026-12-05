@@ -129,6 +129,29 @@ class RoadMusicLibrary(context: Context) {
         savePlaylist(name, playlistTrackIds(name) + t.id)
     }
 
+    // ---- Playlists / álbumes escuchados (para "Para ti") ----
+
+    fun addRecentCollection(c: RoadMusicCollection) {
+        val list = recentCollections().filterNot { it.key == c.key }.toMutableList()
+        list.add(0, c)
+        val arr = JSONArray()
+        list.take(20).forEach {
+            arr.put(JSONObject().put("k", it.kind).put("r", it.ref).put("t", it.title)
+                .put("s", it.subtitle).put("i", it.imageUrl ?: ""))
+        }
+        prefs.edit().putString(KEY_COLLECTIONS, arr.toString()).apply()
+    }
+
+    fun recentCollections(): List<RoadMusicCollection> = try {
+        val a = JSONArray(prefs.getString(KEY_COLLECTIONS, "[]"))
+        (0 until a.length()).mapNotNull { i ->
+            val o = a.optJSONObject(i) ?: return@mapNotNull null
+            val kind = o.optString("k"); val ref = o.optString("r")
+            if (kind.isBlank() || ref.isBlank()) null
+            else RoadMusicCollection(kind, ref, o.optString("t"), o.optString("s"), o.optString("i").ifBlank { null })
+        }.filter { it.kind != RoadMusicCollection.LOCAL || it.ref in playlistNames() }
+    } catch (_: Exception) { emptyList() }
+
     private fun readTracks(): JSONObject = try {
         JSONObject(prefs.getString(KEY_TRACKS, "{}") ?: "{}")
     } catch (_: Exception) { JSONObject() }
@@ -138,5 +161,24 @@ class RoadMusicLibrary(context: Context) {
         const val KEY_RECENTS = "recent_ids"
         const val KEY_FAVORITES = "favorite_track_ids"
         const val KEY_PLAYLISTS = "playlists"
+        const val KEY_COLLECTIONS = "recent_collections"
+    }
+}
+
+/** Una playlist o álbum escuchado: de YouTube, local de RoadMusic o de Spotify. */
+data class RoadMusicCollection(
+    val kind: String,      // yt, local, spotify_album, spotify_playlist
+    val ref: String,       // URL de YouTube, nombre local o id de Spotify
+    val title: String,
+    val subtitle: String = "",
+    val imageUrl: String? = null
+) {
+    val key: String get() = "$kind:$ref"
+
+    companion object {
+        const val YT = "yt"
+        const val LOCAL = "local"
+        const val SPOTIFY_ALBUM = "spotify_album"
+        const val SPOTIFY_PLAYLIST = "spotify_playlist"
     }
 }
