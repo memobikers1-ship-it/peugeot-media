@@ -3193,9 +3193,13 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(12), dp(24), dp(16))
+        }
+        // Contenedor: el reproductor se desplaza y las pestañas Siguiente/Letra/Similares quedan fijas abajo.
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setBackgroundColor(cBg)
         }
-        npRoot = root
+        npRoot = container
         npColorUrl = null
 
         val top = LinearLayout(this).apply {
@@ -3281,8 +3285,9 @@ class MainActivity : Activity() {
         root.addView(times)
 
         val links = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(16), 0, 0) }
-        links.addView(npLinkButton("Ir al artista", KIND_PERSON) { goToCurrentArtist() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { rightMargin = dp(6) })
-        links.addView(npLinkButton("Ir al álbum", KIND_DISC) { goToCurrentAlbum() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { leftMargin = dp(6) })
+        links.addView(npLinkButton("Artista", KIND_PERSON) { goToCurrentArtist() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { rightMargin = dp(5) })
+        links.addView(npLinkButton("Álbum", KIND_DISC) { goToCurrentAlbum() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { leftMargin = dp(5); rightMargin = dp(5) })
+        links.addView(npLinkButton("Mix ✨", KIND_SHUFFLE) { startSpotifyMix() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { leftMargin = dp(5) })
         root.addView(links)
 
         val controls = LinearLayout(this).apply {
@@ -3335,7 +3340,405 @@ class MainActivity : Activity() {
         controls.addView(next, LinearLayout.LayoutParams(0, dp(52), 1f))
         controls.addView(repeat, LinearLayout.LayoutParams(0, dp(48), 1f))
         root.addView(controls)
-        return root
+        container.addView(scroll(root), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        container.addView(npExtrasTabs())
+        return container
+    }
+
+    // ---------- Siguiente / Letra / Similares (como Nuvox) ----------
+
+    private val npExtrasNames = listOf("SIGUIENTE", "LETRA", "SIMILARES")
+    private val lyricsCache = HashMap<String, Pair<List<LyricLine>, List<String>>?>()
+    private val similarCache = HashMap<String, List<SpotifySearchItem>>()
+    private val playlistsCache = HashMap<String, List<SpotifySearchItem>>()
+    private val versionsCache = HashMap<String, List<SpotifySearchItem>>()
+    private var extrasDialog: android.app.Dialog? = null
+    private val extrasHandler = Handler(Looper.getMainLooper())
+
+    /** Barra fija al pie del reproductor: siempre visible, letra grande para el auto. */
+    private fun npExtrasTabs(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(cSurface)
+            setPadding(dp(8), 0, dp(8), 0)
+        }
+        npExtrasNames.forEachIndexed { i, name ->
+            bar.addView(label(name, 15f, cText, true).apply {
+                gravity = Gravity.CENTER
+                letterSpacing = 0.06f
+                background = ripple(GradientDrawable().apply { setColor(Color.TRANSPARENT) })
+                isClickable = true; isFocusable = true
+                setOnClickListener { openExtrasSheet(i) }
+            }, LinearLayout.LayoutParams(0, dp(58), 1f))
+        }
+        return bar
+    }
+
+    /** Arma un mix con canciones parecidas a la que suena y lo reproduce en Spotify. */
+    private fun startSpotifyMix() {
+        val title = spotifyTitle
+        val artist = spotifyArtistMain.ifBlank { spotifyArtist.substringBefore(",") }
+        val seed = spotifyTrackUri
+        if (title.isBlank() || artist.isBlank() || !seed.startsWith("spotify:track:")) {
+            toast("Pon una canción de Spotify para armar un mix.")
+            return
+        }
+        toast("Armando un mix con \"$title\"…")
+        Thread {
+            val tracks = runCatching { spotify.similarTracks(title, artist, 25) }.getOrDefault(emptyList())
+            similarCache[seed] = tracks
+            val code = if (tracks.isEmpty()) -1 else spotify.playUris(listOf(seed) + tracks.map { it.uri }.filter { it != seed })
+            runOnUiThread {
+                when {
+                    tracks.isEmpty() -> toast("No encontré canciones parecidas. Prueba con otra.")
+                    code in 200..299 -> { toast("Mix listo: ${tracks.size} canciones parecidas."); refreshSpotifyPlayback() }
+                    code == 404 -> toast("Spotify no está activo. Pon play y vuelve a intentar.")
+                    else -> toast("No se pudo iniciar el mix (código $code).")
+                }
+            }
+        }.start()
+    }
+
+    private fun openExtrasSheet(startTab: Int) {
+        extrasDialog?.dismiss()
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(cSurface)
+                cornerRadii = floatArrayOf(dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), 0f, 0f, 0f, 0f)
+            }
+            setPadding(0, dp(10), 0, 0)
+        }
+        // Que el final de la hoja no quede escondido detrás de la barra del celular.
+        sheet.setOnApplyWindowInsetsListener { v, insets ->
+            v.setPadding(0, dp(10), 0, insets.systemWindowInsetBottom)
+            insets
+        }
+        sheet.addView(View(this).apply { background = rounded(cMuted, 3) },
+            LinearLayout.LayoutParams(dp(44), dp(5)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12) })
+
+        // Cabecera: lo que suena.
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(12))
+        }
+        val headCover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(cSurface2) }
+        head.addView(headCover, LinearLayout.LayoutParams(dp(52), dp(52)))
+        val headText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(8), 0) }
+        val headTitle = label("", 17f, cText, true).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END }
+        val headArtist = label("", 14f, cMuted).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END }
+        headText.addView(headTitle); headText.addView(headArtist)
+        head.addView(headText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val headPlay = PlayPauseView(this).apply {
+            setColors(cText, cSurface)
+            isClickable = true; isFocusable = true
+            setOnClickListener { togglePlay() }
+        }
+        head.addView(headPlay, LinearLayout.LayoutParams(dp(48), dp(48)))
+        sheet.addView(head)
+
+        // Pestañas.
+        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val tabLabels = npExtrasNames.map { name ->
+            label(name.lowercase().replaceFirstChar { it.uppercase() }, 16f, cMuted, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(12), 0, dp(12))
+            }
+        }
+        tabLabels.forEach { tabRow.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
+        sheet.addView(tabRow)
+        sheet.addView(View(this).apply { setBackgroundColor(cLine) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+
+        val content = FrameLayout(this)
+        sheet.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        var current = -1
+        var shownUri = ""
+        var lyricViews: List<TextView> = emptyList()
+        var lyricLines: List<LyricLine> = emptyList()
+        var lyricScroll: ScrollView? = null
+        var lastLyric = -2
+
+        fun refreshHead() {
+            headTitle.text = spotifyTitle.ifBlank { "Spotify" }
+            headArtist.text = spotifyArtist
+            headPlay.playing = spotifyPlaying
+            spotifyImageUrl?.let { if (headCover.tag != it) loadImage(it, headCover) }
+        }
+
+        fun show(index: Int) {
+            current = index
+            shownUri = spotifyTrackUri
+            tabLabels.forEachIndexed { i, t -> t.setTextColor(if (i == index) cGreen else cMuted) }
+            content.removeAllViews()
+            lyricViews = emptyList(); lyricLines = emptyList(); lyricScroll = null; lastLyric = -2
+            when (index) {
+                0 -> content.addView(extrasQueueView())
+                1 -> content.addView(extrasLyricsView { lines, views, sc -> lyricLines = lines; lyricViews = views; lyricScroll = sc })
+                else -> content.addView(extrasSimilarView { dialog.dismiss() })
+            }
+        }
+        tabLabels.forEachIndexed { i, t -> t.isClickable = true; t.setOnClickListener { show(i) } }
+
+        // Cada medio segundo: cabecera, línea de letra actual y cambio de canción.
+        val tick = object : Runnable {
+            override fun run() {
+                if (extrasDialog !== dialog) return
+                refreshHead()
+                if (spotifyTrackUri.isNotBlank() && spotifyTrackUri != shownUri) show(current)
+                if (lyricLines.isNotEmpty()) {
+                    val idx = Lyrics.currentIndex(lyricLines, currentSpotifyProgress().toLong())
+                    if (idx != lastLyric) {
+                        lyricViews.forEachIndexed { i, v ->
+                            v.setTextColor(if (i == idx) cText else if (i < idx) Color.parseColor("#80F2F3F5") else cMuted)
+                        }
+                        lyricViews.getOrNull(idx)?.let { v ->
+                            lyricScroll?.smoothScrollTo(0, (v.top - dp(140)).coerceAtLeast(0))
+                        }
+                        lastLyric = idx
+                    }
+                }
+                extrasHandler.postDelayed(this, 500)
+            }
+        }
+
+        dialog.setContentView(sheet)
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.86f).toInt())
+            setGravity(Gravity.BOTTOM)
+            setDimAmount(0.55f)
+        }
+        dialog.setOnDismissListener {
+            if (extrasDialog === dialog) extrasDialog = null
+            extrasHandler.removeCallbacksAndMessages(null)
+        }
+        extrasDialog = dialog
+        refreshHead()
+        show(startTab)
+        dialog.show()
+        extrasHandler.post(tick)
+    }
+
+    private fun extrasMessage(text: String): TextView =
+        label(text, 15f, cMuted).apply { gravity = Gravity.CENTER; setPadding(dp(24), dp(32), dp(24), dp(32)) }
+
+    /** Fila de canción: tocar = reproducir; "+" = agregar a la cola. */
+    private fun extrasTrackRow(item: SpotifySearchItem, highlight: Boolean = false, onPlay: (() -> Unit)? = null): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(8), dp(12), dp(8))
+            if (highlight) background = rounded(Color.parseColor("#1F1DB954"), 14)
+            if (onPlay != null) {
+                if (!highlight) background = ripple(GradientDrawable().apply { setColor(Color.TRANSPARENT) })
+                isClickable = true; isFocusable = true
+                setOnClickListener { onPlay() }
+            }
+        }
+        val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(cSurface2) }
+        row.addView(cover, LinearLayout.LayoutParams(dp(56), dp(56)))
+        item.imageUrl?.let { loadImage(it, cover) }
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(8), 0) }
+        info.addView(label(item.name, 16f, if (highlight) cGreen else cText, true).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END })
+        info.addView(label(item.subtitle, 14f, if (highlight) cGreen else cMuted).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END })
+        row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (onPlay != null) {
+            row.addView(label("+", 26f, cText, true).apply {
+                gravity = Gravity.CENTER
+                contentDescription = "Agregar a la cola"
+                isClickable = true; isFocusable = true
+                setOnClickListener {
+                    Thread {
+                        val code = spotify.addToQueue(item.uri)
+                        runOnUiThread { toast(if (code in 200..299) "Agregada a la cola: ${item.name}" else "No se pudo agregar a la cola.") }
+                    }.start()
+                }
+            }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }
+        return row
+    }
+
+    private fun extrasPlay(item: SpotifySearchItem, close: () -> Unit) {
+        close()
+        playSpotifyItem(item)
+    }
+
+    // --- Siguiente ---
+    private fun extrasQueueView(): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(24)) }
+        val from = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), 0, dp(20), dp(10)) }
+        from.addView(label("Reproduciendo desde", 13f, cMuted))
+        val fromName = spotifyContextName.ifBlank {
+            when (spotifyContextType) {
+                "album" -> "Un álbum"
+                "playlist" -> "Una playlist"
+                "artist" -> spotifyArtistMain.ifBlank { "Un artista" }
+                else -> "Tu cola"
+            }
+        }
+        from.addView(label(fromName, 18f, cText, true))
+        col.addView(from)
+        val nowBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), 0, dp(8), 0) }
+        col.addView(nowBox)
+
+        // Reproducir automáticamente.
+        val auto = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(14))
+        }
+        val autoText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        autoText.addView(label("Reproducir automáticamente", 16f, cText, true))
+        autoText.addView(label("Agrega canciones parecidas al tocar una canción suelta", 13f, cMuted))
+        auto.addView(autoText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        auto.addView(android.widget.Switch(this).apply {
+            isChecked = spotify.autoplay
+            thumbTintList = ColorStateList.valueOf(Color.WHITE)
+            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(cGreen, cLine))
+            setOnCheckedChangeListener { _, on -> spotify.autoplay = on }
+        })
+        col.addView(auto)
+        col.addView(View(this).apply { setBackgroundColor(cLine) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+        col.addView(label("A continuación", 18f, cText, true).apply { setPadding(dp(20), dp(16), dp(20), dp(6)) })
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        list.addView(extrasMessage("Cargando tu cola…"))
+        col.addView(list)
+
+        Thread {
+            val q = runCatching { spotify.queue() }.getOrNull()
+            runOnUiThread {
+                list.removeAllViews()
+                if (q == null) { list.addView(extrasMessage("No se pudo leer la cola de Spotify.")); return@runOnUiThread }
+                q.first?.let { nowBox.addView(extrasTrackRow(it, highlight = true)) }
+                // Spotify repite la cola cuando hay repetición: se muestra cada canción una vez.
+                val upcoming = q.second.distinctBy { it.uri }.take(30)
+                if (upcoming.isEmpty()) list.addView(extrasMessage("No hay más canciones en la cola."))
+                upcoming.forEach { list.addView(extrasTrackRow(it)) }
+            }
+        }.start()
+        return scroll(col)
+    }
+
+    // --- Letra ---
+    private fun extrasLyricsView(onReady: (List<LyricLine>, List<TextView>, ScrollView) -> Unit): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(20), dp(24), dp(160)) }
+        val sc = scroll(col)
+        val uri = spotifyTrackUri
+        val title = spotifyTitle
+        val artist = spotifyArtistMain.ifBlank { spotifyArtist.substringBefore(",") }
+        col.addView(extrasMessage("Buscando la letra…"))
+
+        fun render(found: Pair<List<LyricLine>, List<String>>?) {
+            col.removeAllViews()
+            if (found == null) {
+                col.addView(extrasMessage("No encontramos la letra de esta canción."))
+                return
+            }
+            val (synced, plain) = found
+            if (synced.isNotEmpty()) {
+                val views = synced.map { line ->
+                    label(line.text, 22f, cMuted, true).apply {
+                        setPadding(0, dp(8), 0, dp(8))
+                        setLineSpacing(0f, 1.1f)
+                    }
+                }
+                views.forEach { col.addView(it) }
+                onReady(synced, views, sc)
+            } else {
+                col.addView(label(plain.joinToString("\n"), 19f, cText).apply { setLineSpacing(0f, 1.3f) })
+            }
+            col.addView(label("Letras: LRCLIB", 12f, cMuted).apply { setPadding(0, dp(24), 0, 0) })
+        }
+
+        if (lyricsCache.containsKey(uri)) {
+            render(lyricsCache[uri])
+        } else if (title.isBlank() || artist.isBlank()) {
+            render(null)
+        } else {
+            Thread {
+                val found = runCatching { ExtrasClient.lyrics(title, artist, spotifyDuration) }.getOrNull()
+                runOnUiThread {
+                    lyricsCache[uri] = found
+                    if (spotifyTrackUri == uri) render(found)
+                }
+            }.start()
+        }
+        return sc
+    }
+
+    // --- Similares ---
+    private fun extrasSimilarView(close: () -> Unit): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(24)) }
+        val uri = spotifyTrackUri
+        val title = spotifyTitle
+        val artist = spotifyArtistMain.ifBlank { spotifyArtist.substringBefore(",") }
+        if (title.isBlank() || artist.isBlank()) {
+            col.addView(extrasMessage("Pon una canción de Spotify para ver similares."))
+            return scroll(col)
+        }
+
+        fun section(name: String): LinearLayout {
+            col.addView(label(name, 20f, cText, true).apply { setPadding(dp(20), dp(18), dp(20), dp(8)) })
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            box.addView(extrasMessage("Cargando…"))
+            col.addView(box)
+            return box
+        }
+        val similarBox = section("Esto también te va a gustar")
+        val playlistBox = section("Playlists para ti")
+        val versionsBox = section("Otras versiones")
+
+        fun fillTracks(box: LinearLayout, items: List<SpotifySearchItem>, empty: String) {
+            box.removeAllViews()
+            if (items.isEmpty()) box.addView(extrasMessage(empty))
+            items.forEach { item -> box.addView(extrasTrackRow(item) { extrasPlay(item, close) }) }
+        }
+        fun fillPlaylists(items: List<SpotifySearchItem>) {
+            playlistBox.removeAllViews()
+            if (items.isEmpty()) { playlistBox.addView(extrasMessage("No encontramos playlists.")); return }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), 0, dp(16), 0) }
+            items.forEach { p ->
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(4), 0, dp(4), 0)
+                    isClickable = true; isFocusable = true
+                    setOnClickListener { extrasPlay(p, close) }
+                }
+                val img = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(cSurface2) }
+                card.addView(img, LinearLayout.LayoutParams(dp(150), dp(150)))
+                p.imageUrl?.let { loadImage(it, img) }
+                card.addView(label(p.name, 15f, cText, true).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(8), 0, 0) })
+                card.addView(label(p.subtitle, 13f, cMuted).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END })
+                row.addView(card, LinearLayout.LayoutParams(dp(158), ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+            playlistBox.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+        }
+
+        similarCache[uri]?.let { fillTracks(similarBox, it.take(12), "") }
+        playlistsCache[uri]?.let { fillPlaylists(it) }
+        versionsCache[uri]?.let { fillTracks(versionsBox, it, "No hay otras versiones.") }
+
+        Thread {
+            if (!similarCache.containsKey(uri)) {
+                val sim = runCatching { spotify.similarTracks(title, artist, 15) }.getOrDefault(emptyList())
+                runOnUiThread { similarCache[uri] = sim; fillTracks(similarBox, sim.take(12), "No encontramos canciones parecidas.") }
+            }
+            if (!playlistsCache.containsKey(uri)) {
+                val pl = runCatching { spotify.search("$artist mix", "playlist") }.getOrDefault(emptyList()).take(8)
+                runOnUiThread { playlistsCache[uri] = pl; fillPlaylists(pl) }
+            }
+            if (!versionsCache.containsKey(uri)) {
+                val found = runCatching { spotify.search(Versions.baseTitle(title), "track") }.getOrDefault(emptyList())
+                val versions = Versions.otherVersions(uri, title, found, { it.uri }, { it.name }, { it.subtitle }).take(8)
+                runOnUiThread { versionsCache[uri] = versions; fillTracks(versionsBox, versions, "No hay otras versiones.") }
+            }
+        }.start()
+        return scroll(col)
     }
 
     private fun npLinkButton(text: String, icon: Int, onClick: () -> Unit): View {

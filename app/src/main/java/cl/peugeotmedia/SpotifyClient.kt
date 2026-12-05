@@ -25,6 +25,13 @@ class SpotifyClient(context: Context) {
             prefs.edit().putString("client_id", value.trim()).apply()
         }
 
+    /** "Reproducir automáticamente": al tocar una canción suelta, se agregan parecidas a la cola. */
+    var autoplay: Boolean
+        get() = prefs.getBoolean("autoplay", true)
+        set(value) {
+            prefs.edit().putBoolean("autoplay", value).apply()
+        }
+
     val isConnected: Boolean get() = !prefs.getString("refresh_token", null).isNullOrEmpty()
 
     fun buildAuthUri(): Uri {
@@ -432,7 +439,7 @@ class SpotifyClient(context: Context) {
                    else JSONObject().put("context_uri", uri).toString()
         val suffix = if (deviceId != null) "?device_id=" + URLEncoder.encode(deviceId, "UTF-8") else ""
         val code = request("PUT", "https://api.spotify.com/v1/me/player/play$suffix", token, body).first
-        if (type == "track" && code in 200..299) {
+        if (type == "track" && code in 200..299 && autoplay) {
             // The song starts first; the "radio" songs are queued behind it in the background.
             Thread {
                 try {
@@ -454,6 +461,14 @@ class SpotifyClient(context: Context) {
     /** Songs to keep playing after a single song, like a radio: similar ones, or your recent ones. */
     private fun radioTracks(token: String, seedUri: String): List<String> {
         val seedId = seedUri.substringAfterLast(':')
+        try {
+            val seed = trackInfo(token, seedUri)
+            if (seed != null) {
+                val found = similarUris(seed.title, seed.artist, max = 15).filter { it != seedUri }
+                if (found.isNotEmpty()) return found
+            }
+        } catch (_: Exception) {
+        }
         try {
             val (status, body) = request("GET", "https://api.spotify.com/v1/recommendations?limit=30&seed_tracks=$seedId", token)
             if (status in 200..299) {
@@ -477,6 +492,73 @@ class SpotifyClient(context: Context) {
         } catch (_: Exception) {
         }
         return emptyList()
+    }
+
+    /** Lo que suena y la cola de Spotify ("A continuación"). Null si no se pudo leer. */
+    fun queue(): Pair<SpotifySearchItem?, List<SpotifySearchItem>>? {
+        val token = accessToken() ?: return null
+        val (status, body) = request("GET", "https://api.spotify.com/v1/me/player/queue", token)
+        if (status !in 200..299 || body.isBlank()) return null
+        val root = JSONObject(body)
+        val current = root.optJSONObject("currently_playing")?.takeIf { it.optString("type") == "track" }?.let { trackFrom(it) }
+        val arr = root.optJSONArray("queue")
+        val items = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.takeIf { it.optString("type") == "track" }?.let { trackFrom(it) }
+        }
+        return current to items
+    }
+
+    /** Agrega una canción al final de la cola. */
+    fun addToQueue(uri: String): Int {
+        val token = accessToken() ?: return 401
+        return request("POST", "https://api.spotify.com/v1/me/player/queue?uri=" + URLEncoder.encode(uri, "UTF-8"), token).first
+    }
+
+    /** Reproduce una lista de canciones (un "mix") en el dispositivo activo. */
+    fun playUris(uris: List<String>, deviceId: String? = null): Int {
+        val token = accessToken() ?: return 401
+        val arr = org.json.JSONArray()
+        uris.take(50).forEach { arr.put(it) }
+        val suffix = if (deviceId != null) "?device_id=" + URLEncoder.encode(deviceId, "UTF-8") else ""
+        return request("PUT", "https://api.spotify.com/v1/me/player/play$suffix", token, JSONObject().put("uris", arr).toString()).first
+    }
+
+    /** La canción de Spotify que corresponde a [title] de [artist], o null. */
+    fun findTrack(title: String, artist: String): SpotifySearchItem? {
+        val token = accessToken() ?: return null
+        val q = URLEncoder.encode("track:$title artist:$artist", "UTF-8")
+        val (status, body) = request("GET", "https://api.spotify.com/v1/search?q=$q&type=track&limit=1", token)
+        if (status !in 200..299) return null
+        val item = JSONObject(body).optJSONObject("tracks")?.optJSONArray("items")?.optJSONObject(0) ?: return null
+        return trackFrom(item)
+    }
+
+    /** Lo que suena según Spotify: título y primer artista de una canción por su URI. */
+    private fun trackInfo(token: String, uri: String): SongRef? {
+        val id = uri.substringAfterLast(':')
+        val (status, body) = request("GET", "https://api.spotify.com/v1/tracks/$id", token)
+        if (status !in 200..299) return null
+        val o = JSONObject(body)
+        val artist = o.optJSONArray("artists")?.optJSONObject(0)?.optString("name").orEmpty()
+        val name = o.optString("name")
+        return if (name.isBlank() || artist.isBlank()) null else SongRef(name, artist)
+    }
+
+    /** Canciones de Spotify parecidas (Deezer dice cuáles; aquí se buscan en Spotify, varias a la vez). */
+    fun similarUris(title: String, artist: String, max: Int = 20): List<String> =
+        similarTracks(title, artist, max).map { it.uri }
+
+    fun similarTracks(title: String, artist: String, max: Int = 20): List<SpotifySearchItem> {
+        val refs = ExtrasClient.similar(title, artist).take(max)
+        if (refs.isEmpty()) return emptyList()
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(5)
+        return try {
+            refs.map { ref -> pool.submit<SpotifySearchItem?> { runCatching { findTrack(ref.title, ref.artist) }.getOrNull() } }
+                .mapNotNull { runCatching { it.get(15, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull() }
+                .distinctBy { it.uri }
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     /** Ids of devices Spotify can play on right now (phone first). Empty when none is awake. */

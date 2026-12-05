@@ -9,8 +9,8 @@ android {
         applicationId = "cl.peugeotmedia"
         minSdk = 23
         targetSdk = 35
-        versionCode = 106
-        versionName = "0.9.85"
+        versionCode = 107
+        versionName = "0.9.86"
     }
     signingConfigs {
         create("release") {
@@ -44,4 +44,5 @@ dependencies {
     implementation("com.google.guava:guava:33.3.1-android")
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    testImplementation("junit:junit:4.13.2")
 }
