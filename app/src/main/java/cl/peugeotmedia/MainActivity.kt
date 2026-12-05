@@ -183,6 +183,9 @@ class MainActivity : Activity() {
     private var spotifyDetailTracks: List<SpotifySearchItem> = emptyList()
     private var spotifyDetailAlbums: List<SpotifySearchItem> = emptyList()
     private var spotifyArtistBio = ""
+    private var spotifyArtistTop: List<SpotifySearchItem> = emptyList()
+    private val spotifyDetailStack = ArrayList<SpotifySearchItem>()   // para volver del álbum al artista
+    private var spotifyArtistLatest: List<Pair<SpotifySearchItem, String>> = emptyList()
     private var recentLoading = false
     private val images = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
@@ -2087,7 +2090,7 @@ class MainActivity : Activity() {
                 val item = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     isClickable = true
-                    setOnClickListener { playSpotifyItem(p) }
+                    setOnClickListener { openSpotifyItem(p) }
                 }
                 val cover = ImageView(this).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
@@ -2147,7 +2150,7 @@ class MainActivity : Activity() {
             }
             isClickable = true
             isFocusable = true
-            setOnClickListener { if (item.type == "album") openAlbum(item) else playSpotifyItem(item) }
+            setOnClickListener { openSpotifyItem(item) }
         }
         val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         box.addView(cover, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -2192,7 +2195,7 @@ class MainActivity : Activity() {
             background = ripple(rounded(Color.parseColor("#25282D"), 8))
             isClickable = true
             isFocusable = true
-            setOnClickListener { if (item.type == "album") openAlbum(item) else playSpotifyItem(item) }
+            setOnClickListener { openSpotifyItem(item) }
         }
         val cover = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -2231,7 +2234,7 @@ class MainActivity : Activity() {
             background = ripple(rounded(cSurface, 14, cLine))
             isClickable = true
             isFocusable = true
-            setOnClickListener { when (item.type) { "artist" -> openArtist(item); "album" -> openAlbum(item); else -> playSpotifyItem(item) } }
+            setOnClickListener { openSpotifyItem(item) }
         }
         val cover = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -2264,13 +2267,17 @@ class MainActivity : Activity() {
 
     private fun openArtist(item: SpotifySearchItem) {
         spotifyDetail = item; spotifyDetailLoading = true; spotifyDetailError = null
-        spotifyDetailTracks = emptyList(); spotifyDetailAlbums = emptyList(); spotifyArtistBio = ""; renderTab()
+        spotifyDetailTracks = emptyList(); spotifyDetailAlbums = emptyList(); spotifyArtistBio = ""
+        spotifyArtistTop = emptyList(); spotifyArtistLatest = emptyList(); renderTab()
         Thread {
             try {
                 val profile = spotify.artistProfile(item.id)
                 spotifyArtistBio = profile.optJSONArray("genres")?.let { a -> (0 until a.length()).map { a.optString(it) }.joinToString(" · ") }.orEmpty().ifBlank { "Perfil del artista en Spotify" }
                 val image = profile.optJSONArray("images")?.optJSONObject(0)?.optString("url")
                 spotifyDetail = item.copy(imageUrl = image ?: item.imageUrl)
+                spotifyArtistTop = spotify.artistTopTracks(item.id)
+                spotifyArtistLatest = spotify.artistLatestReleases(item.id)
+                runOnUiThread { if (tab == 2 && spotifyDetail?.id == item.id) renderTab() }
                 spotifyDetailAlbums = spotify.artistAlbums(item.id)
             } catch (e: Exception) { spotifyDetailError = e.message ?: "No se pudo cargar el artista." }
             spotifyDetailLoading = false
@@ -2279,6 +2286,7 @@ class MainActivity : Activity() {
     }
 
     private fun openAlbum(item: SpotifySearchItem) {
+        spotifyDetail?.let { if (it.type == "artist" && it.id != item.id) spotifyDetailStack.add(it) }
         spotifyDetail = item; spotifyDetailLoading = true; spotifyDetailError = null; spotifyDetailTracks = emptyList(); renderTab()
         Thread {
             try { spotifyDetailTracks = spotify.albumTracks(item.id) }
@@ -2288,27 +2296,120 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun openSpotifyPlaylist(item: SpotifySearchItem) {
+        spotifyDetail = item; spotifyDetailLoading = true; spotifyDetailError = null; spotifyDetailTracks = emptyList(); renderTab()
+        Thread {
+            try { spotifyDetailTracks = spotify.playlistTracks(item.id) }
+            catch (e: Exception) { spotifyDetailError = e.message ?: "No se pudo cargar la playlist." }
+            spotifyDetailLoading = false
+            runOnUiThread { if (tab == 2) renderTab() }
+        }.start()
+    }
+
+    /** Abre la pantalla del álbum, playlist o artista; una canción suena directo. */
+    private fun openSpotifyItem(item: SpotifySearchItem) {
+        if (spotifyDetail == null) spotifyDetailStack.clear()
+        when (item.type) {
+            "artist" -> openArtist(item)
+            "album" -> openAlbum(item)
+            "playlist" -> openSpotifyPlaylist(item)
+            else -> playSpotifyItem(item)
+        }
+    }
+
+    /** Toca una canción dentro de una playlist: sigue sonando la playlist desde esa canción. */
+    private fun playTrackInContext(context: SpotifySearchItem, track: SpotifySearchItem) {
+        Thread {
+            val code = try { spotify.playContext(context.uri, track.uri) } catch (_: Exception) { 0 }
+            runOnUiThread {
+                if (code in 200..299) {
+                    controller?.pause()
+                    source = "spotify"; spotifyTitle = track.name; spotifyArtist = track.subtitle
+                    spotifyImageUrl = track.imageUrl ?: context.imageUrl; spotifyPlaying = true; updateMini()
+                } else playSpotifyItem(track)
+            }
+        }.start()
+    }
+
+    private fun spotifyReleaseDate(date: String): String {
+        val months = listOf("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+        val parts = date.split("-")
+        return try {
+            when (parts.size) {
+                3 -> "${parts[2].trimStart('0')} ${months[parts[1].toInt() - 1]} ${parts[0]}"
+                2 -> "${months[parts[1].toInt() - 1]} ${parts[0]}"
+                else -> date
+            }
+        } catch (_: Exception) { date }
+    }
+
+    private fun spotifyIsNew(date: String): Boolean = try {
+        val d = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(date)
+        d != null && System.currentTimeMillis() - d.time < 60L * 24 * 3600 * 1000
+    } catch (_: Exception) { false }
+
     private fun spotifyDetailView(): View {
         val item = spotifyDetail ?: return spotifyView()
         val col = column()
         col.setPadding(dp(16), 0, dp(16), dp(16)); col.clipToPadding = false
         col.addView(rmPlaylistHero(item.imageUrl))
-        col.addView(label(if (item.type == "artist") "ARTISTA" else "ÁLBUM", 10f, cGreen, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) })
+        col.addView(label(when (item.type) { "artist" -> "ARTISTA"; "playlist" -> "PLAYLIST"; else -> "ÁLBUM" }, 10f, cGreen, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) })
         col.addView(label(item.name, 25f, cText, true).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER })
         if (item.type != "artist" && item.subtitle.isNotBlank())
             col.addView(label(item.subtitle, 14f, cMuted).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(0, dp(6), 0, 0) })
         col.addView(View(this), lp(b = 14))
         if (item.type == "artist") {
             if (spotifyArtistBio.isNotBlank()) col.addView(label(spotifyArtistBio, 13f, cMuted).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(0, 0, 0, dp(14)) })
+            col.addView(button("▶  Reproducir artista") { playSpotifyItem(item) }, lp(b = 16))
+            if (spotifyArtistTop.isNotEmpty()) {
+                col.addView(label("Populares", 19f, cText, true).apply { setPadding(0, 0, 0, dp(8)) })
+                spotifyArtistTop.take(5).forEachIndexed { index, track ->
+                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8)); background = ripple(rounded(cSurface, 12)); isClickable = true; setOnClickListener { playSpotifyItem(track) } }
+                    row.addView(label("${index + 1}", 13f, cMuted), LinearLayout.LayoutParams(dp(24), ViewGroup.LayoutParams.WRAP_CONTENT))
+                    val cv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(cSurface2) }
+                    row.addView(cv, LinearLayout.LayoutParams(dp(44), dp(44)))
+                    track.imageUrl?.let { loadImage(it, cv) }
+                    row.addView(label(track.name, 14f, cText, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(12), 0, dp(8), 0) },
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    row.addView(label("▶", 14f, cGreen, true)); col.addView(row, lp(b = 5))
+                }
+                col.addView(View(this), lp(b = 12))
+            }
+            if (spotifyArtistLatest.isNotEmpty()) {
+                col.addView(label("Últimos lanzamientos", 19f, cText, true).apply { setPadding(0, 0, 0, dp(10)) })
+                val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+                val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                spotifyArtistLatest.forEach { (rel, date) ->
+                    val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isClickable = true; setOnClickListener { openAlbum(rel) } }
+                    val frame = FrameLayout(this)
+                    val cv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = rounded(cSurface2, 14); clipToOutline = true }
+                    frame.addView(cv, FrameLayout.LayoutParams(-1, -1))
+                    rel.imageUrl?.let { loadImage(it, cv) }
+                    if (spotifyIsNew(date)) frame.addView(label("NUEVO", 10f, Color.BLACK, true).apply {
+                        background = rounded(cGreen, 8); setPadding(dp(7), dp(3), dp(7), dp(3))
+                    }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { leftMargin = dp(8); topMargin = dp(8) })
+                    cell.addView(frame, LinearLayout.LayoutParams(dp(140), dp(140)))
+                    cell.addView(label(rel.name, 14f, cText, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(8), 0, 0) })
+                    cell.addView(label("${rel.subtitle} · ${spotifyReleaseDate(date)}", 12f, cMuted).apply { maxLines = 1 })
+                    line.addView(cell, LinearLayout.LayoutParams(dp(140), ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(12) })
+                }
+                hs.addView(line)
+                col.addView(hs, lp(b = 18))
+            }
             col.addView(label("Discografía", 19f, cText, true).apply { setPadding(0, 0, 0, dp(8)) })
             spotifyDetailAlbums.forEach { col.addView(spotifyResultRow(it), lp(b = 7)) }
         } else {
-            col.addView(button("▶  Reproducir álbum") { playSpotifyItem(item) }, lp(b = 12))
+            val isPlaylist = item.type == "playlist"
+            col.addView(button(if (isPlaylist) "▶  Reproducir playlist" else "▶  Reproducir álbum") { playSpotifyItem(item) }, lp(b = 12))
             col.addView(label("Canciones", 19f, cText, true).apply { setPadding(0, 0, 0, dp(8)) })
             spotifyDetailTracks.forEachIndexed { index, track ->
-                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(10), dp(10), dp(10)); background = ripple(rounded(cSurface, 12)); isClickable = true; setOnClickListener { playSpotifyItem(track) } }
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(10), dp(10), dp(10)); background = ripple(rounded(cSurface, 12)); isClickable = true
+                    setOnClickListener { if (isPlaylist) playTrackInContext(item, track) else playSpotifyItem(track) } }
                 row.addView(label("${index + 1}", 12f, cMuted), LinearLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.WRAP_CONTENT))
-                row.addView(label(track.name, 14f, cText, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                info.addView(label(track.name, 14f, cText, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                if (isPlaylist && track.subtitle.isNotBlank()) info.addView(label(track.subtitle, 12f, cMuted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 row.addView(label("▶", 14f, cGreen, true)); col.addView(row, lp(b = 5))
             }
         }
@@ -2791,7 +2892,10 @@ class MainActivity : Activity() {
             rmPlayerOpen -> closeRoadMusicPlayer()
             npOpen -> closeSpotifyPlayer()
             rpOpen -> closeRadioPlayer()
-            tab == 2 && spotifyDetail != null -> { spotifyDetail = null; renderTab() }
+            tab == 2 && spotifyDetail != null -> {
+                val prev = spotifyDetailStack.removeLastOrNull()
+                if (prev != null) openArtist(prev) else { spotifyDetail = null; renderTab() }
+            }
             tab == 2 && moodTitle != null -> { moodTitle = null; renderTab() }
             tab == 2 && spotifySearchQuery.isNotBlank() -> {
                 spotifySearchQuery = ""; spotifySearchResults = null; spotifySearchError = null; renderTab()
@@ -3289,7 +3393,7 @@ class MainActivity : Activity() {
             background = ripple(rounded(Color.parseColor("#181B20"), 14))
             isClickable = true
             isFocusable = true
-            setOnClickListener { playPlaylist(p) }
+            setOnClickListener { openSpotifyPlaylist(SpotifySearchItem(p.id, p.name, p.owner, p.uri, "playlist", p.imageUrl)) }
         }
         val cover = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP

@@ -187,6 +187,39 @@ class SpotifyClient(context: Context) {
         return out
     }
 
+    /** Últimos álbumes y sencillos del artista, del más nuevo al más antiguo. Devuelve (item, fecha yyyy-mm-dd). */
+    fun artistLatestReleases(id: String): List<Pair<SpotifySearchItem, String>> {
+        val token = accessToken() ?: return emptyList()
+        val found = ArrayList<Pair<SpotifySearchItem, String>>()
+        val seen = HashSet<String>()
+        for (group in listOf("single", "album")) {
+            try {
+                val (status, body) = request("GET", "https://api.spotify.com/v1/artists/$id/albums?include_groups=$group&limit=10", token)
+                if (status !in 200..299) continue
+                val arr = JSONObject(body).optJSONArray("items") ?: continue
+                for (i in 0 until arr.length()) {
+                    val a = arr.optJSONObject(i) ?: continue
+                    val albumId = a.optString("id")
+                    if (albumId.isBlank() || !seen.add(albumId)) continue
+                    val kind = when (a.optString("album_type")) { "single" -> "Sencillo"; "compilation" -> "Recopilación"; else -> "Álbum" }
+                    found.add(SpotifySearchItem(albumId, a.optString("name"), kind, a.optString("uri"), "album", pickImage(a)) to a.optString("release_date"))
+                }
+            } catch (_: Exception) { }
+        }
+        return found.sortedByDescending { it.second }.take(10)
+    }
+
+    /** Canciones más populares del artista (puede no estar disponible para algunas apps de Spotify). */
+    fun artistTopTracks(id: String): List<SpotifySearchItem> {
+        val token = accessToken() ?: return emptyList()
+        return try {
+            val (status, body) = request("GET", "https://api.spotify.com/v1/artists/$id/top-tracks?market=from_token", token)
+            if (status !in 200..299) return emptyList()
+            val arr = JSONObject(body).optJSONArray("tracks") ?: return emptyList()
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let { t -> trackFrom(t) } }.take(10)
+        } catch (_: Exception) { emptyList() }
+    }
+
     @Throws(Exception::class)
     /** Songs of a playlist (first 100). */
     fun playlistTracks(id: String): List<SpotifySearchItem> {
