@@ -622,7 +622,7 @@ class MainActivity : Activity() {
             else -> body.addView(settingsView())
         }
         if (!rmPlayerOpen && !npOpen && !rpOpen) {
-            val full = rmPlaylistFullscreen()
+            val full = rmPlaylistFullscreen() || (tab == 2 && (spotifyDetail != null || moodTitle != null))
             headerView?.visibility = if (full) View.GONE else View.VISIBLE
             tabsView?.visibility = if (full) View.GONE else View.VISIBLE
         }
@@ -2291,14 +2291,15 @@ class MainActivity : Activity() {
     private fun spotifyDetailView(): View {
         val item = spotifyDetail ?: return spotifyView()
         val col = column()
-        col.addView(ghostButton("‹  Volver a Spotify") { spotifyDetail = null; renderTab() }, lp(b = 12))
-        val art = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(cSurface2) }
-        col.addView(art, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(230)))
-        item.imageUrl?.let { loadImage(it, art) }
-        col.addView(label(item.name, 24f, cText, true).apply { setPadding(0, dp(12), 0, dp(3)) })
-        col.addView(label(if (item.type == "artist") "ARTISTA" else "ÁLBUM · ${item.subtitle}", 12f, cGreen, true).apply { setPadding(0, 0, 0, dp(12)) })
+        col.setPadding(dp(16), 0, dp(16), dp(16)); col.clipToPadding = false
+        col.addView(rmPlaylistHero(item.imageUrl))
+        col.addView(label(if (item.type == "artist") "ARTISTA" else "ÁLBUM", 10f, cGreen, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) })
+        col.addView(label(item.name, 25f, cText, true).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER })
+        if (item.type != "artist" && item.subtitle.isNotBlank())
+            col.addView(label(item.subtitle, 14f, cMuted).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(0, dp(6), 0, 0) })
+        col.addView(View(this), lp(b = 14))
         if (item.type == "artist") {
-            if (spotifyArtistBio.isNotBlank()) col.addView(label(spotifyArtistBio, 13f, cMuted).apply { setPadding(0, 0, 0, dp(12)) })
+            if (spotifyArtistBio.isNotBlank()) col.addView(label(spotifyArtistBio, 13f, cMuted).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(0, 0, 0, dp(14)) })
             col.addView(label("Discografía", 19f, cText, true).apply { setPadding(0, 0, 0, dp(8)) })
             spotifyDetailAlbums.forEach { col.addView(spotifyResultRow(it), lp(b = 7)) }
         } else {
