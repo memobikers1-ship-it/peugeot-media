@@ -154,6 +154,10 @@ class MainActivity : Activity() {
     private var npColorUrl: String? = null
     private var spotifyProgressAt = 0L
     private var spotifyContextType = ""
+    private var spotifyContextUri = ""
+    private var detailPlayBtn: PlayPauseView? = null
+    private var detailShuffleBtn: GlyphView? = null
+    private var detailUri = ""
     private var spotifyContextName = ""
     private var playerPolling = false
     private var query = ""
@@ -2325,10 +2329,59 @@ class MainActivity : Activity() {
                 if (code in 200..299) {
                     controller?.pause()
                     source = "spotify"; spotifyTitle = track.name; spotifyArtist = track.subtitle
-                    spotifyImageUrl = track.imageUrl ?: context.imageUrl; spotifyPlaying = true; updateMini()
+                    spotifyImageUrl = track.imageUrl ?: context.imageUrl; spotifyPlaying = true
+                    spotifyContextUri = context.uri; updateMini(); updateDetailControls()
                 } else playSpotifyItem(track)
             }
         }.start()
+    }
+
+    /** Fila tipo Spotify: aleatorio + play/pausa grande para el álbum o playlist abierto. */
+    private fun spotifyDetailControls(item: SpotifySearchItem): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val count = spotifyDetailTracks.size
+        row.addView(label(if (count > 0) "$count canciones" else "", 13f, cMuted), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val shuffle = GlyphView(this, KIND_SHUFFLE).apply {
+            isClickable = true; isFocusable = true
+            contentDescription = "Aleatorio"
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setOnClickListener {
+                spotifyShuffle = !spotifyShuffle
+                updateDetailControls()
+                toast(if (spotifyShuffle) "Aleatorio activado" else "Aleatorio desactivado")
+                Thread { try { spotify.setShuffle(spotifyShuffle) } catch (_: Exception) { } }.start()
+            }
+        }
+        row.addView(shuffle, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(14) })
+        val play = PlayPauseView(this).apply {
+            setColors(cGreen, Color.BLACK)
+            isClickable = true; isFocusable = true
+            contentDescription = "Reproducir o pausar"
+            setOnClickListener {
+                val isThis = source == "spotify" && spotifyContextUri == item.uri
+                if (isThis) togglePlay()
+                else {
+                    val wantShuffle = spotifyShuffle
+                    playSpotifyItem(item)
+                    Thread {
+                        try { Thread.sleep(2500); spotify.setShuffle(wantShuffle) } catch (_: Exception) { }
+                    }.start()
+                }
+                spotifyPlaying = if (isThis) !spotifyPlaying else true
+                updateDetailControls()
+            }
+        }
+        row.addView(play, LinearLayout.LayoutParams(dp(60), dp(60)))
+        detailPlayBtn = play
+        detailShuffleBtn = shuffle
+        detailUri = item.uri
+        updateDetailControls()
+        return row
+    }
+
+    private fun updateDetailControls() {
+        detailShuffleBtn?.tint = if (spotifyShuffle) cGreen else cText
+        detailPlayBtn?.playing = source == "spotify" && spotifyPlaying && spotifyContextUri == detailUri && detailUri.isNotEmpty()
     }
 
     private fun spotifyReleaseDate(date: String): String {
@@ -2400,7 +2453,7 @@ class MainActivity : Activity() {
             spotifyDetailAlbums.forEach { col.addView(spotifyResultRow(it), lp(b = 7)) }
         } else {
             val isPlaylist = item.type == "playlist"
-            col.addView(button(if (isPlaylist) "▶  Reproducir playlist" else "▶  Reproducir álbum") { playSpotifyItem(item) }, lp(b = 12))
+            col.addView(spotifyDetailControls(item), lp(b = 12))
             col.addView(label("Canciones", 19f, cText, true).apply { setPadding(0, 0, 0, dp(8)) })
             spotifyDetailTracks.forEachIndexed { index, track ->
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(10), dp(10), dp(10)); background = ripple(rounded(cSurface, 12)); isClickable = true
@@ -3218,6 +3271,8 @@ class MainActivity : Activity() {
                         spotifyProgressAt = android.os.SystemClock.elapsedRealtime()
                         val context = state.optJSONObject("context")
                         spotifyContextType = context?.optString("type").orEmpty()
+                        spotifyContextUri = context?.optString("uri").orEmpty()
+                        updateDetailControls()
                         spotifyContextName = when (spotifyContextType) {
                             "album" -> item?.optJSONObject("album")?.optString("name").orEmpty()
                             "playlist" -> playlists?.firstOrNull { it.uri == context?.optString("uri") }?.name.orEmpty()
@@ -3368,7 +3423,9 @@ class MainActivity : Activity() {
         spotifyArtist = item.subtitle
         spotifyImageUrl = item.imageUrl
         spotifyPlaying = false
+        if (item.type != "track") spotifyContextUri = item.uri
         updateMini()
+        updateDetailControls()
         playViaWebApi(item.uri, item.type)
     }
 
