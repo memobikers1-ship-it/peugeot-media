@@ -90,7 +90,7 @@ class MainActivity : Activity() {
     private lateinit var miniSub: TextView
     private lateinit var miniButton: PlayPauseView
 
-    private var tab = 0
+    private var tab = 1
     private var source = ""
     private var currentRadioId = ""
     private var currentRadioName = ""
@@ -309,6 +309,7 @@ class MainActivity : Activity() {
             }
         }
         tabViews.forEach { tabs.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) }) }
+        tabViews[0].visibility = View.GONE   // pestaña "Inicio" oculta
         root.addView(tabs)
         tabsView = tabs
 
@@ -370,7 +371,7 @@ class MainActivity : Activity() {
                 runOnUiThread { refreshRadioList(); if (source.isNotEmpty()) updateMini() }
             } catch (_: Exception) { }
         }.start()
-        selectTab(0)
+        selectTab(1)
         handleIntent(intent)
         checkForUpdate(false)
     }
