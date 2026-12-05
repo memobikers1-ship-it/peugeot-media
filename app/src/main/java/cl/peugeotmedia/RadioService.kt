@@ -801,9 +801,12 @@ class RadioService : MediaLibraryService() {
                 val query = voiceItem.requestMetadata.searchQuery.orEmpty()
                 executor.execute {
                     try {
-                        val station = matchStation(query)
-                            ?: if (query.isBlank()) getSharedPreferences("last_play", MODE_PRIVATE).getString("id", null)?.let { Stations.byId(it) } else null
-                            ?: throw IllegalArgumentException("No encontré una radio llamada \"$query\".")
+                        var found: Station? = matchStation(query)
+                        if (found == null && query.isBlank()) {
+                            val last = getSharedPreferences("last_play", MODE_PRIVATE).getString("id", null)
+                            if (last != null) found = Stations.byId(last)
+                        }
+                        val station = found ?: throw IllegalArgumentException("No encontré una radio llamada \"$query\".")
                         radioContext = Stations.all.map { it.id }
                         future.set(mutableListOf(resolve(station.toBrowseItem())))
                     } catch (e: Exception) {
