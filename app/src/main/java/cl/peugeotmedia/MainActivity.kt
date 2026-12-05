@@ -2352,7 +2352,13 @@ class MainActivity : Activity() {
                 Thread { try { spotify.setShuffle(spotifyShuffle) } catch (_: Exception) { } }.start()
             }
         }
-        row.addView(shuffle, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(14) })
+        row.addView(shuffle, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(6) })
+        row.addView(GlyphView(this, KIND_PREV).apply {
+            tint = cText; isClickable = true; isFocusable = true
+            contentDescription = "Canción anterior"
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setOnClickListener { if (source == "spotify") skipSpotify(false) else toast("Primero dale play.") }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(8) })
         val play = PlayPauseView(this).apply {
             setColors(cGreen, Color.BLACK)
             isClickable = true; isFocusable = true
@@ -2372,6 +2378,12 @@ class MainActivity : Activity() {
             }
         }
         row.addView(play, LinearLayout.LayoutParams(dp(60), dp(60)))
+        row.addView(GlyphView(this, KIND_NEXT).apply {
+            tint = cText; isClickable = true; isFocusable = true
+            contentDescription = "Canción siguiente"
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setOnClickListener { if (source == "spotify") skipSpotify(true) else toast("Primero dale play.") }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
         detailPlayBtn = play
         detailShuffleBtn = shuffle
         detailUri = item.uri
