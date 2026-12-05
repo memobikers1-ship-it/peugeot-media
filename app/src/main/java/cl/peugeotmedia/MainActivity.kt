@@ -2756,7 +2756,26 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (rmPlayerOpen) closeRoadMusicPlayer() else if (npOpen) closeSpotifyPlayer() else if (rpOpen) closeRadioPlayer() else if (moodTitle != null) { moodTitle = null; renderTab() } else super.onBackPressed()
+        // Retrocede paso a paso hasta el inicio (Radios); recién ahí sale de la app.
+        when {
+            rmPlayerOpen -> closeRoadMusicPlayer()
+            npOpen -> closeSpotifyPlayer()
+            rpOpen -> closeRadioPlayer()
+            tab == 2 && spotifyDetail != null -> { spotifyDetail = null; renderTab() }
+            tab == 2 && moodTitle != null -> { moodTitle = null; renderTab() }
+            tab == 2 && spotifySearchQuery.isNotBlank() -> {
+                spotifySearchQuery = ""; spotifySearchResults = null; spotifySearchError = null; renderTab()
+            }
+            tab == 3 && rmRemotePlaylist != null -> {
+                rmRemotePlaylist = null; rmRemotePlaylistDetails = null
+                if (rmQuery.isBlank()) rmSection = 0
+                renderTab()
+            }
+            tab == 3 && rmPlaylist != null -> { rmPlaylist = null; renderTab() }
+            tab == 3 && rmSection != 0 -> { rmSection = 0; renderTab() }
+            tab != 1 -> selectTab(1)
+            else -> super.onBackPressed()
+        }
     }
 
     private fun startNpTicker() {
