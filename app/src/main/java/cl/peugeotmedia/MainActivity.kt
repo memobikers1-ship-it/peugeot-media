@@ -1109,7 +1109,7 @@ class MainActivity : Activity() {
         access.addView(accessCard("Favoritos", favoriteTracks.size.toString() + " canciones", favoriteTracks.firstOrNull()?.artworkUrl, "♥") {
             rmSection = 2; rmPlaylist = null; rmLibTab = 1; rmRefresh()
         }, LinearLayout.LayoutParams(0, dp(126), 1f).apply { rightMargin = dp(6) })
-        val playlistCover = playlistNames.firstOrNull()?.let { rmLibrary.playlistTracks(it).firstOrNull()?.artworkUrl } ?: favoriteTracks.firstOrNull()?.artworkUrl
+        val playlistCover = playlistNames.firstOrNull()?.let { rmLibrary.playlistCover(it) } ?: favoriteTracks.firstOrNull()?.artworkUrl
         access.addView(accessCard("Mis playlists", playlistNames.size.toString() + " listas", playlistCover, "♫") {
             rmSection = 2; rmPlaylist = null; rmLibTab = 2; rmRefresh()
         }, LinearLayout.LayoutParams(0, dp(126), 1f).apply { leftMargin = dp(6) })
@@ -1375,6 +1375,7 @@ class MainActivity : Activity() {
                     try {
                         remoteTracks.forEach { rmLibrary.rememberTrack(it) }
                         rmLibrary.savePlaylist(details.playlist.title, remoteTracks.map { it.id })
+                        rmLibrary.setPlaylistCover(details.playlist.title, details.playlist.thumbnailUrl ?: remoteTracks.firstOrNull()?.artworkUrl)
                         toast("Playlist guardada en tu biblioteca")
                     } catch (e: Exception) {
                         toast(e.message ?: "No se pudo guardar la playlist.")
@@ -1540,12 +1541,12 @@ class MainActivity : Activity() {
         val pl = rmPlaylist
         if (pl != null) {
             val items = rmLibrary.playlistTracks(pl)
-            col.addView(rmPlaylistHero(items.firstOrNull()?.artworkUrl))
+            col.addView(rmPlaylistHero(rmLibrary.playlistCover(pl)))
             col.addView(label("MI PLAYLIST", 10f, rmAccent, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) })
             col.addView(label(pl, 25f, cText, true).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER })
             col.addView(label("${items.size} canciones", 13f, cMuted).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(16)) })
             rmPlayingCollection = RoadMusicCollection(RoadMusicCollection.LOCAL, pl, pl,
-                "${items.size} canciones", items.firstOrNull()?.artworkUrl)
+                "${items.size} canciones", rmLibrary.playlistCover(pl))
             rmLibrary.addRecentCollection(rmPlayingCollection!!)   // con solo abrirla ya queda en "Para ti"
             col.removeViewAt(col.childCount - 1)   // el contador va dentro de los controles
             col.addView(View(this), lp(b = 12))
@@ -1566,14 +1567,26 @@ class MainActivity : Activity() {
                 val names = rmLibrary.playlistNames()
                 if (names.isEmpty()) col.addView(label("Aún no tienes playlists.", 12f, cMuted))
                 names.forEach { n ->
-                    col.addView(
-                        label("▤  $n  ·  ${rmLibrary.playlistTrackIds(n).size}", 14f, cText, true).apply {
-                            background = ripple(rounded(cSurface, 14, cLine))
-                            setPadding(dp(14), dp(16), dp(14), dp(16))
-                            isClickable = true
-                            setOnClickListener { rmPlaylist = n; rmRefresh() }
-                        }, lp(b = 8)
-                    )
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = ripple(rounded(cSurface, 14, cLine))
+                        setPadding(dp(10), dp(10), dp(14), dp(10))
+                        isClickable = true
+                        setOnClickListener { rmPlaylist = n; rmRefresh() }
+                    }
+                    val cover = ImageView(this).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        background = rounded(Color.parseColor("#292344"), 10)
+                        clipToOutline = true
+                    }
+                    row.addView(cover, LinearLayout.LayoutParams(dp(64), dp(64)))
+                    rmLibrary.playlistCover(n)?.let { loadImage(it, cover) }
+                    val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
+                    info.addView(label(n, 15f, cText, true).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+                    info.addView(label("Playlist · ${rmLibrary.playlistTrackIds(n).size} canciones", 12f, cMuted).apply { setPadding(0, dp(4), 0, 0) })
+                    row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    col.addView(row, lp(b = 8))
                 }
             }
             else -> {

@@ -72,6 +72,23 @@ class RoadMusicLibrary(context: Context) {
         prefs.edit().putString(KEY_PLAYLISTS, playlists.toString()).apply()
     }
 
+    /** Guarda la foto de portada de una playlist (por ejemplo la de YouTube). */
+    fun setPlaylistCover(name: String, url: String?) {
+        if (url.isNullOrBlank()) return
+        val covers = readCovers()
+        covers.put(name.trim(), url)
+        prefs.edit().putString(KEY_COVERS, covers.toString()).apply()
+    }
+
+    /** Portada guardada, o la de la primera canción que tenga foto. */
+    fun playlistCover(name: String): String? =
+        readCovers().optString(name).ifBlank { null }
+            ?: playlistTracks(name).firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl
+
+    private fun readCovers(): JSONObject = try {
+        JSONObject(prefs.getString(KEY_COVERS, "{}") ?: "{}")
+    } catch (_: Exception) { JSONObject() }
+
     fun playlistTrackIds(name: String): List<String> =
         readPlaylists().optJSONArray(name)?.let { array ->
             (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
@@ -162,6 +179,7 @@ class RoadMusicLibrary(context: Context) {
         const val KEY_FAVORITES = "favorite_track_ids"
         const val KEY_PLAYLISTS = "playlists"
         const val KEY_COLLECTIONS = "recent_collections"
+        const val KEY_COVERS = "playlist_covers"
     }
 }
 
