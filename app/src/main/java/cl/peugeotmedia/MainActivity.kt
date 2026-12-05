@@ -2403,8 +2403,20 @@ class MainActivity : Activity() {
                     controller?.pause()
                     source = "spotify"; spotifyTitle = track.name; spotifyArtist = track.subtitle
                     spotifyImageUrl = track.imageUrl ?: context.imageUrl; spotifyPlaying = true
-                    spotifyContextUri = context.uri; updateMini(); updateDetailControls()
-                } else playSpotifyItem(track)
+                    spotifyContextUri = context.uri; spotifyTrackUri = track.uri; spotifyProgress = 0
+                    spotifyProgressAt = android.os.SystemClock.elapsedRealtime(); updateMini(); updateDetailControls()
+                } else {
+                    // Spotify dormido: se despierta con el álbum/playlist y luego salta a la canción elegida.
+                    playSpotifyItem(context)
+                    spotifyTitle = track.name; spotifyArtist = track.subtitle; spotifyTrackUri = track.uri; updateMini()
+                    Thread {
+                        for (i in 0 until 6) {
+                            try { Thread.sleep(2000) } catch (_: InterruptedException) { }
+                            val ok = try { spotify.playContext(context.uri, track.uri) in 200..299 } catch (_: Exception) { false }
+                            if (ok) break
+                        }
+                    }.start()
+                }
             }
         }.start()
     }
@@ -2454,7 +2466,7 @@ class MainActivity : Activity() {
                 toast(if (spotifyShuffle) "Aleatorio activado" else "Aleatorio desactivado")
                 Thread { try { spotify.setShuffle(spotifyShuffle) } catch (_: Exception) { } }.start()
             },
-            onPrev = { if (source == "spotify") skipSpotify(false) else toast("Primero dale play.") },
+            onPrev = { spotifyStepInList(item, -1) },
             onPlay = {
                 val isThis = source == "spotify" && spotifyContextUri == item.uri
                 if (isThis) togglePlay()
@@ -2466,7 +2478,7 @@ class MainActivity : Activity() {
                 spotifyPlaying = if (isThis) !spotifyPlaying else true
                 updateDetailControls()
             },
-            onNext = { if (source == "spotify") skipSpotify(true) else toast("Primero dale play.") },
+            onNext = { spotifyStepInList(item, 1) },
             onRepeat = {
                 val nextMode = when (spotifyRepeat) { "off" -> "context"; "context" -> "track"; else -> "off" }
                 spotifyRepeat = nextMode
@@ -2480,6 +2492,26 @@ class MainActivity : Activity() {
         detailUri = item.uri
         updateDetailControls()
         return c.view
+    }
+
+    /**
+     * Anterior/siguiente dentro del álbum o playlist abierto: elige la canción de esta lista
+     * y la toca con el álbum/playlist como contexto, así nunca salta a canciones de la cola o "radio".
+     */
+    private fun spotifyStepInList(item: SpotifySearchItem, delta: Int) {
+        val list = spotifyDetailTracks.filter { it.uri.startsWith("spotify:track:") }
+        if (list.isEmpty()) { if (source == "spotify") skipSpotify(delta > 0) else toast("Primero dale play."); return }
+        val idx = if (source == "spotify") list.indexOfFirst { it.uri == spotifyTrackUri } else -1
+        val target = when {
+            idx < 0 -> 0
+            delta < 0 && currentSpotifyProgress() > 3500 -> idx            // como Spotify: primero vuelve al inicio
+            spotifyShuffle && list.size > 1 -> list.indices.filter { it != idx }.random()
+            idx + delta in list.indices -> idx + delta
+            spotifyRepeat == "context" -> (idx + delta + list.size) % list.size
+            delta > 0 -> { toast("Llegaste al final de la lista."); return }
+            else -> 0
+        }
+        playTrackInContext(item, list[target])
     }
 
     private fun updateDetailControls() {
@@ -2562,7 +2594,7 @@ class MainActivity : Activity() {
             col.addView(label("Canciones", 19f, cText, true).apply { setPadding(0, 0, 0, dp(8)) })
             spotifyDetailTracks.forEachIndexed { index, track ->
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(10), dp(10), dp(10)); background = ripple(rounded(cSurface, 12)); isClickable = true
-                    setOnClickListener { if (isPlaylist) playTrackInContext(item, track) else playSpotifyItem(track) } }
+                    setOnClickListener { playTrackInContext(item, track) } }
                 row.addView(label("${index + 1}", 12f, cMuted), LinearLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.WRAP_CONTENT))
                 val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                 info.addView(label(track.name, 14f, cText, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
