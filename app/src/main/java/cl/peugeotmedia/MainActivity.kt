@@ -621,6 +621,11 @@ class MainActivity : Activity() {
             3 -> body.addView(roadMusicView())
             else -> body.addView(settingsView())
         }
+        if (!rmPlayerOpen && !npOpen && !rpOpen) {
+            val full = rmPlaylistFullscreen()
+            headerView?.visibility = if (full) View.GONE else View.VISIBLE
+            tabsView?.visibility = if (full) View.GONE else View.VISIBLE
+        }
     }
 
 
@@ -861,7 +866,9 @@ class MainActivity : Activity() {
             2 -> "Tu biblioteca"
             else -> "RoadMusic"
         }
-        if (rmSection != 0) {
+        if (rmPlaylistFullscreen()) {
+            col.setPadding(dp(16), 0, dp(16), dp(16)); col.clipToPadding = false
+        } else if (rmSection != 0) {
             col.addView(label("‹  Inicio", 14f, rmAccent, true).apply {
                 setPadding(0, dp(4), dp(16), dp(10))
                 isClickable = true
@@ -1292,14 +1299,9 @@ class MainActivity : Activity() {
     private fun rmSearchSection(col: LinearLayout) {
         val remote = rmRemotePlaylist
         if (remote != null) {
-            col.addView(rmChip("‹  Volver a resultados", false) {
-                rmRemotePlaylist = null; rmRemotePlaylistDetails = null; rmRefresh()
-            }, lp(b = 14))
             val details = rmRemotePlaylistDetails
             if (details == null) {
-                val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = rounded(cSurface, 18) }
-                col.addView(cover, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(250)))
-                remote.thumbnailUrl?.let { loadImage(it, cover) }
+                col.addView(rmPlaylistHero(remote.thumbnailUrl))
                 col.addView(label("PLAYLIST", 10f, rmAccent, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) })
                 col.addView(label(remote.title, 25f, cText, true).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER })
                 col.addView(label(remote.uploader, 14f, cMuted).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(14)) })
@@ -1307,9 +1309,7 @@ class MainActivity : Activity() {
                 if (!rmRemotePlaylistLoading) rmLoadRemotePlaylist(remote)
                 return
             }
-            val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = rounded(cSurface, 18) }
-            col.addView(cover, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(250)))
-            details.playlist.thumbnailUrl?.let { loadImage(it, cover) }
+            col.addView(rmPlaylistHero(details.playlist.thumbnailUrl))
             col.addView(label("PLAYLIST", 10f, rmAccent, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) })
             col.addView(label(details.playlist.title, 25f, cText, true).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER })
             col.addView(label("Lista de reproducción  ·  ${details.playlist.uploader}  ·  ${details.tracks.size} canciones  ·  ${rmPlaylistDuration(details.tracks)}", 13f, cMuted).apply {
@@ -1456,6 +1456,33 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    /** Playlist de RoadMusic abierta: se muestra a pantalla completa, sin encabezado ni pestañas. */
+    private fun rmPlaylistFullscreen() = tab == 3 &&
+        ((rmSection == 1 && rmRemotePlaylist != null) || (rmSection == 2 && rmPlaylist != null))
+
+    /** Portada cuadrada de borde a borde con botón volver encima. */
+    private fun rmPlaylistHero(imageUrl: String?): View {
+        val side = resources.displayMetrics.widthPixels
+        val box = FrameLayout(this)
+        val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(cSurface2) }
+        box.addView(cover, FrameLayout.LayoutParams(-1, -1))
+        imageUrl?.let { loadImage(it, cover) }
+        box.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#66000000"), Color.TRANSPARENT))
+        }, FrameLayout.LayoutParams(-1, dp(110), Gravity.TOP))
+        box.addView(label("‹", 30f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(4))
+            background = ripple(rounded(Color.parseColor("#88000000"), 24))
+            isClickable = true
+            contentDescription = "Volver"
+            setOnClickListener { onBackPressed() }
+        }, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.START).apply { leftMargin = dp(14); topMargin = dp(14) })
+        return box.apply {
+            layoutParams = LinearLayout.LayoutParams(side, side).apply { leftMargin = -dp(16); rightMargin = -dp(16) }
+        }
+    }
+
     private fun rmTrackFromYoutube(item: YoutubeSearchResult) = RoadMusicTrack(
         id = item.url, title = item.title, artist = item.uploader,
         artworkUrl = item.thumbnailUrl, streamUrl = item.url
@@ -1469,9 +1496,11 @@ class MainActivity : Activity() {
     private fun rmLibrarySection(col: LinearLayout) {
         val pl = rmPlaylist
         if (pl != null) {
-            col.addView(rmChip("‹  Volver", false) { rmPlaylist = null; rmRefresh() }, lp(b = 10))
-            col.addView(rmSectionTitle(pl))
             val items = rmLibrary.playlistTracks(pl)
+            col.addView(rmPlaylistHero(items.firstOrNull()?.artworkUrl))
+            col.addView(label("MI PLAYLIST", 10f, rmAccent, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) })
+            col.addView(label(pl, 25f, cText, true).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER })
+            col.addView(label("${items.size} canciones", 13f, cMuted).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(16)) })
             rmPlayingCollection = RoadMusicCollection(RoadMusicCollection.LOCAL, pl, pl,
                 "${items.size} canciones", items.firstOrNull()?.artworkUrl)
             rmLibrary.addRecentCollection(rmPlayingCollection!!)   // con solo abrirla ya queda en "Para ti"
