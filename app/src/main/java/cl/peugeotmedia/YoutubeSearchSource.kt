@@ -119,7 +119,12 @@ class YoutubeSearchSource {
      * Resolves a short-lived progressive audio URL. The URL is returned only for immediate
      * playback and must not be persisted in the local library.
      */
-    fun resolveAudioUrl(videoUrl: String): String {
+    fun resolveAudioUrl(videoUrlOrQuery: String): String {
+        // "q:artista canción" = canción que viene de Spotify; se busca en YouTube recién al reproducirla.
+        val videoUrl = if (videoUrlOrQuery.startsWith("q:")) {
+            search(videoUrlOrQuery.removePrefix("q:"), 5).firstOrNull()?.url
+                ?: throw IllegalStateException("No encontré esta canción.")
+        } else videoUrlOrQuery
         require(videoUrl.startsWith("https://", ignoreCase = true)) {
             "El resultado no tiene una dirección HTTPS válida."
         }

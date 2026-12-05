@@ -552,6 +552,8 @@ class MainActivity : Activity() {
     }
 
     private fun updateMini() {
+        updateDetailControls()
+        updateRmDetailControls()
         miniBar.visibility = if (source.isEmpty() || npOpen || rpOpen || rmPlayerOpen) View.GONE else View.VISIBLE
         if (source == "radio") {
             val c = controller
@@ -886,6 +888,7 @@ class MainActivity : Activity() {
         when (rmSection) {
             1 -> rmSearchSection(col)
             2 -> rmLibrarySection(col)
+            4 -> rmSpotifyCollectionSection(col)
             else -> rmHomeSection(col)
         }
         return scroll(col)
@@ -1171,6 +1174,45 @@ class MainActivity : Activity() {
     }
 
     private var rmCollectionLoading = false
+    private var rmSpCollection: RoadMusicCollection? = null
+    private var rmSpTracks: List<RoadMusicTrack>? = null
+    private var rmSpError: String? = null
+
+    private fun rmLoadSpotifyCollectionTracks(c: RoadMusicCollection) {
+        if (!::spotify.isInitialized || !spotify.isConnected) { rmSpError = "Conecta Spotify para abrir esta lista."; rmSpTracks = emptyList(); return }
+        rmSpError = null
+        Thread {
+            try {
+                val items = if (c.kind == RoadMusicCollection.SPOTIFY_ALBUM) spotify.albumTracks(c.ref) else spotify.playlistTracks(c.ref)
+                val tracks = items.map { item ->
+                    RoadMusicTrack(id = "q:" + (item.name + " " + item.subtitle).trim(), title = item.name, artist = item.subtitle,
+                        album = if (c.kind == RoadMusicCollection.SPOTIFY_ALBUM) c.title else "",
+                        artworkUrl = item.imageUrl ?: c.imageUrl, streamUrl = "q:" + (item.name + " " + item.subtitle).trim())
+                }.distinctBy { it.id }
+                runOnUiThread { if (rmSpCollection?.key == c.key) { rmSpTracks = tracks; rmLibrary.addRecentCollection(c); rmRefresh() } }
+            } catch (e: Exception) {
+                runOnUiThread { if (rmSpCollection?.key == c.key) { rmSpError = e.message ?: "No se pudo abrir la lista."; rmSpTracks = emptyList(); rmRefresh() } }
+            }
+        }.start()
+    }
+
+    private fun rmSpotifyCollectionSection(col: LinearLayout) {
+        val c = rmSpCollection ?: run { rmSection = 0; rmHomeSection(col); return }
+        col.addView(rmPlaylistHero(c.imageUrl))
+        col.addView(label(rmCollectionBadge(c), 10f, rmAccent, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4)) })
+        col.addView(label(c.title, 25f, cText, true).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER })
+        if (c.subtitle.isNotBlank()) col.addView(label(c.subtitle, 14f, cMuted).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(0, dp(6), 0, 0) })
+        col.addView(View(this), lp(b = 14))
+        val tracks = rmSpTracks
+        when {
+            tracks == null -> col.addView(label("Cargando canciones…", 13f, cMuted).apply { gravity = Gravity.CENTER })
+            tracks.isEmpty() -> col.addView(label(rmSpError ?: "No encontré canciones en esta lista.", 13f, cMuted).apply { gravity = Gravity.CENTER })
+            else -> {
+                col.addView(rmListControls(c.key, tracks, tracks.size), lp(b = 16))
+                tracks.forEach { col.addView(rmTrackRow(it, tracks), lp(b = 8)) }
+            }
+        }
+    }
 
     private fun rmOpenCollection(c: RoadMusicCollection) {
         when (c.kind) {
@@ -1180,7 +1222,10 @@ class MainActivity : Activity() {
                 rmSection = 1; rmRefresh()
             }
             RoadMusicCollection.LOCAL -> { rmSection = 2; rmPlaylist = c.ref; rmRefresh() }
-            else -> rmPlaySpotifyCollection(c)
+            else -> {
+                rmSpCollection = c; rmSpTracks = null; rmSection = 4; rmRefresh()
+                rmLoadSpotifyCollectionTracks(c)
+            }
         }
     }
 
@@ -1323,28 +1368,19 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(dp(12), dp(8), dp(12), dp(16))
             })
             val remoteTracks = details.tracks.map { rmTrackFromYoutube(it) }
-            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-            actions.addView(rmChip("＋  Guardar", false) {
-                try {
-                    remoteTracks.forEach { rmLibrary.rememberTrack(it) }
-                    rmLibrary.savePlaylist(details.playlist.title, remoteTracks.map { it.id })
-                    toast("Playlist guardada en tu biblioteca")
-                } catch (e: Exception) {
-                    toast(e.message ?: "No se pudo guardar la playlist.")
-                }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val ytCollection = RoadMusicCollection(RoadMusicCollection.YT, details.playlist.url, details.playlist.title,
-                details.playlist.uploader, details.playlist.thumbnailUrl ?: remoteTracks.firstOrNull()?.artworkUrl)
-            rmPlayingCollection = ytCollection
-            rmLibrary.addRecentCollection(ytCollection)   // con solo abrirla ya queda en "Para ti"
-            actions.addView(rmChip("⤮  Aleatorio", false) {
-                val mixed = remoteTracks.shuffled()
-                mixed.firstOrNull()?.let { rmPlay(it, mixed) }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
-            actions.addView(rmChip("▶  Reproducir", true) {
-                remoteTracks.firstOrNull()?.let { rmPlay(it, remoteTracks) }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
-            col.addView(actions, lp(b = 16))
+            col.addView(rmListControls("yt:" + details.playlist.url, remoteTracks, 0), lp(b = 12))
+            col.addView(LinearLayout(this).apply {
+                gravity = Gravity.CENTER
+                addView(rmChip("＋  Guardar en mi biblioteca", false) {
+                    try {
+                        remoteTracks.forEach { rmLibrary.rememberTrack(it) }
+                        rmLibrary.savePlaylist(details.playlist.title, remoteTracks.map { it.id })
+                        toast("Playlist guardada en tu biblioteca")
+                    } catch (e: Exception) {
+                        toast(e.message ?: "No se pudo guardar la playlist.")
+                    }
+                })
+            }, lp(b = 16))
             remoteTracks.forEach { track -> col.addView(rmTrackRow(track, remoteTracks), lp(b = 8)) }
             return
         }
@@ -1465,7 +1501,7 @@ class MainActivity : Activity() {
 
     /** Playlist de RoadMusic abierta: se muestra a pantalla completa, sin encabezado ni pestañas. */
     private fun rmPlaylistFullscreen() = tab == 3 &&
-        ((rmSection == 1 && rmRemotePlaylist != null) || (rmSection == 2 && rmPlaylist != null))
+        ((rmSection == 1 && rmRemotePlaylist != null) || (rmSection == 2 && rmPlaylist != null) || (rmSection == 4 && rmSpCollection != null))
 
     /** Portada cuadrada de borde a borde con botón volver encima. */
     private fun rmPlaylistHero(imageUrl: String?): View {
@@ -1511,17 +1547,9 @@ class MainActivity : Activity() {
             rmPlayingCollection = RoadMusicCollection(RoadMusicCollection.LOCAL, pl, pl,
                 "${items.size} canciones", items.firstOrNull()?.artworkUrl)
             rmLibrary.addRecentCollection(rmPlayingCollection!!)   // con solo abrirla ya queda en "Para ti"
-            if (items.isNotEmpty()) {
-                val libActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-                libActions.addView(rmChip("⤮  Aleatorio", false) {
-                    val mixed = items.shuffled()
-                    rmPlay(mixed.first(), mixed)
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                libActions.addView(rmChip("▶  Reproducir", true) {
-                    rmPlay(items.first(), items)
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
-                col.addView(libActions, lp(b = 14))
-            }
+            col.removeViewAt(col.childCount - 1)   // el contador va dentro de los controles
+            col.addView(View(this), lp(b = 12))
+            if (items.isNotEmpty()) col.addView(rmListControls("local:$pl", items, items.size), lp(b = 16))
             if (items.isEmpty()) col.addView(label("Playlist vacía. Mantén presionada una canción para agregarla.", 12f, cMuted))
             items.forEach { col.addView(rmTrackRow(it, items), lp(b = 8)) }
             return
@@ -1565,6 +1593,50 @@ class MainActivity : Activity() {
             }.setNegativeButton("Cancelar", null).show()
     }
 
+    private var rmQueueKey = ""
+    private var rmDetailKey = ""
+    private var rmDetailPlay: PlayPauseView? = null
+    private var rmDetailShuffle: GlyphView? = null
+    private var rmDetailRepeat: GlyphView? = null
+
+    /** Controles centrados para una playlist o disco de RoadMusic. */
+    private fun rmListControls(key: String, tracks: List<RoadMusicTrack>, count: Int): View {
+        val c = mediaControls(count, rmAccent, Color.WHITE,
+            onShuffle = {
+                rmPlayerShuffleEnabled = !rmPlayerShuffleEnabled
+                controller?.shuffleModeEnabled = rmPlayerShuffleEnabled
+                updateRmDetailControls()
+                toast(if (rmPlayerShuffleEnabled) "Aleatorio activado" else "Aleatorio desactivado")
+            },
+            onPrev = { if (source == "roadmusic") rmStepTrack(-1) else toast("Primero dale play.") },
+            onPlay = {
+                if (source == "roadmusic" && rmQueueKey == key) togglePlay()
+                else if (tracks.isNotEmpty()) {
+                    val first = if (rmPlayerShuffleEnabled) tracks.random() else tracks.first()
+                    rmPlay(first, tracks)
+                    rmQueueKey = key
+                }
+                rmDetailPlay?.playing = true
+            },
+            onNext = { if (source == "roadmusic") rmStepTrack(1) else toast("Primero dale play.") },
+            onRepeat = {
+                rmPlayerRepeatOne = !rmPlayerRepeatOne
+                controller?.repeatMode = if (rmPlayerRepeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                updateRmDetailControls()
+                toast(if (rmPlayerRepeatOne) "Repetir canción" else "Repetir desactivado")
+            })
+        rmDetailPlay = c.play; rmDetailShuffle = c.shuffle; rmDetailRepeat = c.repeat; rmDetailKey = key
+        updateRmDetailControls()
+        return c.view
+    }
+
+    private fun updateRmDetailControls() {
+        rmDetailShuffle?.tint = if (rmPlayerShuffleEnabled) rmAccent else cText
+        rmDetailRepeat?.tint = if (rmPlayerRepeatOne) rmAccent else cText
+        rmDetailRepeat?.badge = if (rmPlayerRepeatOne) "1" else null
+        rmDetailPlay?.playing = source == "roadmusic" && rmQueueKey == rmDetailKey && rmDetailKey.isNotEmpty() && controller?.isPlaying == true
+    }
+
     /** Playlist abierta en pantalla; si se reproduce desde ella, queda en "Para ti". */
     private var rmPlayingCollection: RoadMusicCollection? = null
 
@@ -1574,6 +1646,7 @@ class MainActivity : Activity() {
             (open.kind == RoadMusicCollection.YT && rmSection == 1 && rmRemotePlaylistDetails?.playlist?.url == open.ref) ||
             (open.kind == RoadMusicCollection.LOCAL && rmSection == 2 && rmPlaylist == open.ref))
         if (fromOpenList) rmLibrary.addRecentCollection(open!!)
+        rmQueueKey = if (tab == 3 && rmDetailKey.isNotEmpty() && rmPlaylistFullscreen()) rmDetailKey else ""
         rmQueue = queue.distinctBy { it.id }.ifEmpty { listOf(t) }
         rmQueueIndex = rmQueue.indexOfFirst { it.id == t.id }.takeIf { it >= 0 } ?: 0
         rmStartTrack(t)
@@ -2336,63 +2409,83 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    /** Fila tipo Spotify: aleatorio + play/pausa grande para el álbum o playlist abierto. */
-    private fun spotifyDetailControls(item: SpotifySearchItem): View {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val count = spotifyDetailTracks.size
-        row.addView(label(if (count > 0) "$count canciones" else "", 13f, cMuted), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val shuffle = GlyphView(this, KIND_SHUFFLE).apply {
-            isClickable = true; isFocusable = true
-            contentDescription = "Aleatorio"
+    private class MediaControls(val view: View, val shuffle: GlyphView, val play: PlayPauseView, val repeat: GlyphView)
+
+    /** Bloque centrado: "N canciones" y debajo aleatorio · anterior · play/pausa · siguiente · repetir. */
+    private fun mediaControls(count: Int, accent: Int, glyph: Int,
+                              onShuffle: () -> Unit, onPrev: () -> Unit, onPlay: () -> Unit,
+                              onNext: () -> Unit, onRepeat: () -> Unit): MediaControls {
+        val block = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        if (count > 0) block.addView(label("$count canciones", 14f, cMuted).apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(10)) })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        fun glyphBtn(kind: Int, desc: String, click: () -> Unit) = GlyphView(this, kind).apply {
+            tint = cText; isClickable = true; isFocusable = true
+            contentDescription = desc
             setPadding(dp(8), dp(8), dp(8), dp(8))
-            setOnClickListener {
+            setOnClickListener { click() }
+        }
+        val shuffle = glyphBtn(KIND_SHUFFLE, "Aleatorio", onShuffle)
+        val prev = glyphBtn(KIND_PREV, "Canción anterior", onPrev)
+        val play = PlayPauseView(this).apply {
+            setColors(accent, glyph)
+            isClickable = true; isFocusable = true
+            contentDescription = "Reproducir o pausar"
+            setOnClickListener { onPlay() }
+        }
+        val next = glyphBtn(KIND_NEXT, "Canción siguiente", onNext)
+        val repeat = glyphBtn(KIND_REPEAT, "Repetir", onRepeat)
+        row.addView(shuffle, LinearLayout.LayoutParams(dp(50), dp(50)))
+        row.addView(prev, LinearLayout.LayoutParams(dp(50), dp(50)).apply { leftMargin = dp(14); rightMargin = dp(14) })
+        row.addView(play, LinearLayout.LayoutParams(dp(72), dp(72)))
+        row.addView(next, LinearLayout.LayoutParams(dp(50), dp(50)).apply { leftMargin = dp(14); rightMargin = dp(14) })
+        row.addView(repeat, LinearLayout.LayoutParams(dp(50), dp(50)))
+        block.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        return MediaControls(block, shuffle, play, repeat)
+    }
+
+    private var detailRepeatBtn: GlyphView? = null
+
+    /** Controles de Spotify para el álbum o playlist abierto. */
+    private fun spotifyDetailControls(item: SpotifySearchItem): View {
+        val c = mediaControls(spotifyDetailTracks.size, cGreen, Color.BLACK,
+            onShuffle = {
                 spotifyShuffle = !spotifyShuffle
                 updateDetailControls()
                 toast(if (spotifyShuffle) "Aleatorio activado" else "Aleatorio desactivado")
                 Thread { try { spotify.setShuffle(spotifyShuffle) } catch (_: Exception) { } }.start()
-            }
-        }
-        row.addView(shuffle, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(6) })
-        row.addView(GlyphView(this, KIND_PREV).apply {
-            tint = cText; isClickable = true; isFocusable = true
-            contentDescription = "Canción anterior"
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setOnClickListener { if (source == "spotify") skipSpotify(false) else toast("Primero dale play.") }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(8) })
-        val play = PlayPauseView(this).apply {
-            setColors(cGreen, Color.BLACK)
-            isClickable = true; isFocusable = true
-            contentDescription = "Reproducir o pausar"
-            setOnClickListener {
+            },
+            onPrev = { if (source == "spotify") skipSpotify(false) else toast("Primero dale play.") },
+            onPlay = {
                 val isThis = source == "spotify" && spotifyContextUri == item.uri
                 if (isThis) togglePlay()
                 else {
                     val wantShuffle = spotifyShuffle
                     playSpotifyItem(item)
-                    Thread {
-                        try { Thread.sleep(2500); spotify.setShuffle(wantShuffle) } catch (_: Exception) { }
-                    }.start()
+                    Thread { try { Thread.sleep(2500); spotify.setShuffle(wantShuffle) } catch (_: Exception) { } }.start()
                 }
                 spotifyPlaying = if (isThis) !spotifyPlaying else true
                 updateDetailControls()
-            }
-        }
-        row.addView(play, LinearLayout.LayoutParams(dp(60), dp(60)))
-        row.addView(GlyphView(this, KIND_NEXT).apply {
-            tint = cText; isClickable = true; isFocusable = true
-            contentDescription = "Canción siguiente"
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setOnClickListener { if (source == "spotify") skipSpotify(true) else toast("Primero dale play.") }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
-        detailPlayBtn = play
-        detailShuffleBtn = shuffle
+            },
+            onNext = { if (source == "spotify") skipSpotify(true) else toast("Primero dale play.") },
+            onRepeat = {
+                val nextMode = when (spotifyRepeat) { "off" -> "context"; "context" -> "track"; else -> "off" }
+                spotifyRepeat = nextMode
+                updateDetailControls()
+                toast(when (nextMode) { "context" -> "Repetir todo"; "track" -> "Repetir canción"; else -> "Repetir desactivado" })
+                Thread { try { spotify.setRepeat(nextMode) } catch (_: Exception) { } }.start()
+            })
+        detailPlayBtn = c.play
+        detailShuffleBtn = c.shuffle
+        detailRepeatBtn = c.repeat
         detailUri = item.uri
         updateDetailControls()
-        return row
+        return c.view
     }
 
     private fun updateDetailControls() {
         detailShuffleBtn?.tint = if (spotifyShuffle) cGreen else cText
+        detailRepeatBtn?.tint = if (spotifyRepeat != "off") cGreen else cText
+        detailRepeatBtn?.badge = if (spotifyRepeat == "track") "1" else null
         detailPlayBtn?.playing = source == "spotify" && spotifyPlaying && spotifyContextUri == detailUri && detailUri.isNotEmpty()
     }
 
@@ -2970,6 +3063,7 @@ class MainActivity : Activity() {
                 if (rmQuery.isBlank()) rmSection = 0
                 renderTab()
             }
+            tab == 3 && rmSection == 4 -> { rmSpCollection = null; rmSection = 0; renderTab() }
             tab == 3 && rmPlaylist != null -> { rmPlaylist = null; renderTab() }
             tab == 3 && rmSection != 0 -> { rmSection = 0; renderTab() }
             tab != 1 -> selectTab(1)
