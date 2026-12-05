@@ -930,11 +930,12 @@ class MainActivity : Activity() {
         val moodScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val moodLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         listOf(
-            Triple("🕰  Nostalgia", intArrayOf(Color.parseColor("#F59E0B"), Color.parseColor("#EA4C89")), "nostalgia 80s 90s"),
-            Triple("⚡  Rock", intArrayOf(Color.parseColor("#6B7280"), Color.parseColor("#E11D48")), "rock clásico"),
-            Triple("🚗  Para el auto", intArrayOf(Color.parseColor("#0EA5E9"), Color.parseColor("#2563EB")), "road trip music"),
-            Triple("🌙  Para dormir", intArrayOf(Color.parseColor("#1E3A8A"), Color.parseColor("#7C3AED")), "música para dormir"),
-            Triple("🎉  Pop", intArrayOf(Color.parseColor("#EC4899"), Color.parseColor("#A855F7")), "pop hits")
+            Triple("🔥  Éxitos", intArrayOf(Color.parseColor("#F97316"), Color.parseColor("#DC2626")), "éxitos del momento"),
+            Triple("🤘  Metal", intArrayOf(Color.parseColor("#111827"), Color.parseColor("#7F1D1D")), "heavy metal"),
+            Triple("💃  Latino", intArrayOf(Color.parseColor("#10B981"), Color.parseColor("#FACC15")), "latino hits"),
+            Triple("☕  Chill", intArrayOf(Color.parseColor("#14B8A6"), Color.parseColor("#6366F1")), "chill lofi"),
+            Triple("🎧  Electrónica", intArrayOf(Color.parseColor("#8B5CF6"), Color.parseColor("#06B6D4")), "electronic dance"),
+            Triple("🛣  Ruta larga", intArrayOf(Color.parseColor("#64748B"), Color.parseColor("#0F766E")), "road trip classics")
         ).forEach { (title, colors, query) ->
             val chip = TextView(this).apply {
                 text = title
@@ -1612,7 +1613,10 @@ class MainActivity : Activity() {
                 renderTab()
             }
         })
-        col.addView(head, lp(b = 12))
+        col.addView(head, lp(b = 8))
+        getSharedPreferences("sp_debug", MODE_PRIVATE).getString("last", null)?.let {
+            col.addView(label("Último intento desde el auto: $it", 11f, cMuted).apply { setPadding(0, 0, 0, dp(10)) })
+        }
 
         val moodScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val moodLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }

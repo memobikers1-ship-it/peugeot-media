@@ -474,42 +474,61 @@ class RadioService : MediaLibraryService() {
         .build()
 
     /** Tells the phone's Spotify to play a playlist/album, a song of it, or a single song. Blocking. */
+    private fun spLog(msg: String) {
+        getSharedPreferences("sp_debug", MODE_PRIVATE).edit()
+            .putString("last", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) + " " + msg).apply()
+    }
+
+    /** Pokes Spotify with a "play" media key so Android lets it wake up even with the phone locked. */
+    private fun nudgeSpotify() {
+        try {
+            for (action in intArrayOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+                sendBroadcast(
+                    Intent(Intent.ACTION_MEDIA_BUTTON).setPackage("com.spotify.music")
+                        .putExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent(action, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+                )
+            }
+        } catch (_: Exception) { }
+    }
+
+    /** Tells the phone's Spotify to play a playlist/album, a song of it, or a single song. Blocking. */
     private fun playOnSpotify(contextUri: String, offsetTrack: String? = null, trackOnly: Boolean = false) {
         val spotify = SpotifyClient(this)
-        if (!spotify.isConnected) return
+        if (!spotify.isConnected) { spLog("Spotify no conectado"); return }
         fun send(device: String?): Int =
             if (trackOnly) spotify.playItem(contextUri, "track", device)
             else spotify.playContext(contextUri, offsetTrack, device)
         var code = send(null)
-        if (code != 404) return
+        if (code != 404) { spLog("play directo: $code"); return }
         var device = spotify.devices().firstOrNull()
         if (device == null) {
+            nudgeSpotify()
             try {
                 startActivity(
                     Intent(Intent.ACTION_VIEW, Uri.parse(contextUri))
                         .setPackage("com.spotify.music")
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
-            } catch (_: Exception) { }
-            for (i in 0 until 12) {
+            } catch (e: Exception) { spLog("no pude abrir Spotify: " + e.javaClass.simpleName) }
+            for (i in 0 until 15) {
                 try { Thread.sleep(1000) } catch (_: InterruptedException) { }
                 device = spotify.devices().firstOrNull()
                 if (device != null) break
             }
         }
-        if (device != null) {
-            // Playing with a device id wakes it up directly; transfer only if Spotify refuses.
+        if (device == null) { spLog("sin dispositivo Spotify (404) tras esperar"); return }
+        // Playing with a device id wakes it up directly; transfer only if Spotify refuses.
+        code = send(device)
+        if (code == 404) {
+            spotify.transfer(device)
+            try { Thread.sleep(700) } catch (_: InterruptedException) { }
             code = send(device)
             if (code == 404) {
-                spotify.transfer(device)
-                try { Thread.sleep(700) } catch (_: InterruptedException) { }
+                try { Thread.sleep(1500) } catch (_: InterruptedException) { }
                 code = send(device)
-                if (code == 404) {
-                    try { Thread.sleep(1500) } catch (_: InterruptedException) { }
-                    send(device)
-                }
             }
         }
+        spLog("play con dispositivo: $code")
     }
 
     private fun mediaItemFor(prefix: String, item: SpotifySearchItem): MediaItem = MediaItem.Builder()
