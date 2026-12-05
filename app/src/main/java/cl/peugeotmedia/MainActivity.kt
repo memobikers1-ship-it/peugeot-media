@@ -858,23 +858,14 @@ class MainActivity : Activity() {
             2 -> "Tu biblioteca"
             else -> "RoadMusic"
         }
-        col.addView(label(title, 27f, cText, true))
-        col.addView(label("Tu música para cada camino", 12f, cMuted).apply { setPadding(0, dp(3), 0, dp(14)) })
-
-        val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Inicio", "Buscar", "Biblioteca").forEachIndexed { i, n ->
-            val sel = i == rmSection
-            nav.addView(label(n, 13f, if (sel) Color.WHITE else cMuted, true).apply {
-                gravity = Gravity.CENTER
-                background = ripple(rounded(if (sel) rmAccent else cSurface, 20, if (sel) null else cLine))
-                setPadding(0, dp(11), 0, dp(11))
+        if (rmSection != 0) {
+            col.addView(label("‹  Inicio", 14f, rmAccent, true).apply {
+                setPadding(0, dp(4), dp(16), dp(10))
                 isClickable = true
-                setOnClickListener { rmSection = i; rmPlaylist = null; rmRefresh() }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (i > 0) leftMargin = dp(7)
+                setOnClickListener { rmSection = 0; rmPlaylist = null; rmRefresh() }
             })
+            col.addView(label(title, 27f, cText, true).apply { setPadding(0, 0, 0, dp(14)) })
         }
-        col.addView(nav, lp(b = 15))
         when (rmSection) {
             1 -> rmSearchSection(col)
             2 -> rmLibrarySection(col)
