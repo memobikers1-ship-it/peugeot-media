@@ -155,6 +155,7 @@ class MainActivity : Activity() {
     private var spotifyProgressAt = 0L
     private var spotifyContextType = ""
     private var spotifyContextUri = ""
+    private val SPOTIFY_DJ_ID = "37i9dQZF1EYkqdzj48dyYq"
     private var detailPlayBtn: PlayPauseView? = null
     private var detailShuffleBtn: GlyphView? = null
     private var detailUri = ""
@@ -1844,6 +1845,8 @@ class MainActivity : Activity() {
             col.addView(label("Último intento desde el auto: $it", 11f, cMuted).apply { setPadding(0, 0, 0, dp(10)) })
         }
 
+        col.addView(spotifyDjCard(), lp(b = 16))
+
         val moodScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val moodLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         listOf(
@@ -2487,6 +2490,42 @@ class MainActivity : Activity() {
      * Anterior/siguiente dentro del álbum o playlist abierto: elige la canción de esta lista
      * y la toca con el álbum/playlist como contexto, así nunca salta a canciones de la cola o "radio".
      */
+    /** Tarjeta del DJ de Spotify (playlist especial de Spotify; se inicia como contexto). */
+    private fun spotifyDjCard(): View {
+        val dj = SpotifySearchItem(SPOTIFY_DJ_ID, "DJ", "Tu DJ personal de Spotify", "spotify:playlist:$SPOTIFY_DJ_ID", "playlist", null)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = ripple(rounded(Color.parseColor("#2A2A2A"), 16))
+            setPadding(0, 0, dp(16), 0)
+            clipToOutline = true
+            isClickable = true; isFocusable = true
+            contentDescription = "Iniciar DJ de Spotify"
+            setOnClickListener {
+                toast("Iniciando DJ…")
+                playSpotifyItem(dj)
+            }
+        }
+        val art = FrameLayout(this).apply { background = rounded(Color.parseColor("#1C5FD4"), 14) }
+        art.addView(View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setStroke(dp(7), Color.parseColor("#1ED760"))
+            }
+        }, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
+        art.addView(label("BETA", 8f, Color.WHITE, true).apply {
+            background = rounded(Color.parseColor("#3B82F6"), 4); setPadding(dp(4), dp(1), dp(4), dp(1))
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = dp(6); rightMargin = dp(6) })
+        art.addView(label("DJ", 10f, Color.WHITE, true), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(8); bottomMargin = dp(6) })
+        card.addView(art, LinearLayout.LayoutParams(dp(84), dp(84)))
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(8), 0) }
+        info.addView(label("DJ", 24f, cText, true))
+        info.addView(label("Tu DJ personal de Spotify", 13f, cMuted))
+        card.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(label("▶", 22f, cGreen, true))
+        return card
+    }
+
     private fun spotifyStepInList(item: SpotifySearchItem, delta: Int) {
         val list = spotifyDetailTracks.filter { it.uri.startsWith("spotify:track:") }
         if (list.isEmpty()) { if (source == "spotify") skipSpotify(delta > 0) else toast("Primero dale play."); return }
