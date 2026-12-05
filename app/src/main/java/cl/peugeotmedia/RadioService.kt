@@ -551,6 +551,13 @@ class RadioService : MediaLibraryService() {
         )
         .build()
 
+    /** Station list that next/previous walks: favourites when the station is one of them, else all. */
+    private fun contextFor(stationId: String): List<String> {
+        val favorites = Favorites.all(this)
+        val favList = Stations.all.filter { it.id in favorites }.map { it.id }
+        return if (stationId in favList && favList.size > 1) favList else Stations.all.map { it.id }
+    }
+
     @Volatile private var radioContext: List<String> = emptyList()
     /** RoadMusic songs of the folder last browsed, and of the queue now playing (ids without the prefix). */
     @Volatile private var rmBrowse: List<String> = emptyList()
@@ -747,7 +754,7 @@ class RadioService : MediaLibraryService() {
             }
             executor.execute {
                 try {
-                    radioContext = Stations.all.map { it.id }
+                    radioContext = contextFor(station.id)
                     future.set(MediaSession.MediaItemsWithStartPosition(listOf(resolve(station.toBrowseItem())), 0, 0L))
                 } catch (e: Exception) {
                     future.setException(e)
@@ -826,7 +833,7 @@ class RadioService : MediaLibraryService() {
                             if (last != null) found = Stations.byId(last)
                         }
                         val station = found ?: throw IllegalArgumentException("No encontré una radio llamada \"$query\".")
-                        radioContext = Stations.all.map { it.id }
+                        radioContext = contextFor(station.id)
                         future.set(mutableListOf(resolve(station.toBrowseItem())))
                     } catch (e: Exception) {
                         future.setException(e)
