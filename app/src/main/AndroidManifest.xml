@@ -13,9 +13,9 @@
     </queries>
     <application
         android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="RoadMusic"
+        android:icon="@drawable/ic_launcher_legacy"
+        android:roundIcon="@drawable/ic_launcher_legacy"
+        android:label="AURYX"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="true">
         <meta-data
