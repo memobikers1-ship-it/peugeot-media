@@ -15,7 +15,7 @@
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="On The Road Media"
+        android:label="RoadMusic"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="true">
         <meta-data
