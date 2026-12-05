@@ -795,6 +795,23 @@ class RadioService : MediaLibraryService() {
             mediaItems: MutableList<MediaItem>
         ): ListenableFuture<MutableList<MediaItem>> {
             val future = SettableFuture.create<MutableList<MediaItem>>()
+            // Voice: "pon Radio Carolina" arrives as an item with no id and a search text.
+            val voiceItem = mediaItems.firstOrNull { it.mediaId.isEmpty() && it.requestMetadata.searchQuery != null }
+            if (voiceItem != null) {
+                val query = voiceItem.requestMetadata.searchQuery.orEmpty()
+                executor.execute {
+                    try {
+                        val station = matchStation(query)
+                            ?: if (query.isBlank()) getSharedPreferences("last_play", MODE_PRIVATE).getString("id", null)?.let { Stations.byId(it) } else null
+                            ?: throw IllegalArgumentException("No encontré una radio llamada \"$query\".")
+                        radioContext = Stations.all.map { it.id }
+                        future.set(mutableListOf(resolve(station.toBrowseItem())))
+                    } catch (e: Exception) {
+                        future.setException(e)
+                    }
+                }
+                return future
+            }
             val spotifyItem = mediaItems.firstOrNull { isSpotifyId(it.mediaId) }
             if (spotifyItem != null) {
                 // The audio plays in the Spotify app; this service only sends the command.
@@ -860,6 +877,38 @@ class RadioService : MediaLibraryService() {
             }
             return future
         }
+    }
+
+    private fun plain(text: String): String =
+        java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .replace(Regex("[^a-z0-9 ]"), " ")
+
+    /** Finds the radio the person asked for: "radio carolina", "pon la carolina", "sintoniza bio bio"... */
+    private fun matchStation(spoken: String): Station? {
+        val noise = setOf("radio", "la", "el", "pon", "poner", "ponme", "sintoniza", "sintonizar", "escuchar", "reproduce", "reproducir", "en", "on", "the", "road", "media", "fm", "de", "quiero", "abre")
+        val words = plain(spoken).split(" ").filter { it.isNotBlank() && it !in noise }
+        if (words.isEmpty()) return null
+        val query = words.joinToString(" ")
+        var best: Station? = null
+        var bestScore = 0
+        for (station in Stations.all) {
+            val names = (listOf(station.name) + station.queries).map { n ->
+                plain(n).split(" ").filter { it.isNotBlank() && it != "radio" && it != "fm" }.joinToString(" ")
+            }.filter { it.isNotEmpty() }
+            for (name in names) {
+                val score = when {
+                    name == query -> 100 + name.length
+                    name.contains(query) || query.contains(name) -> 50 + minOf(name.length, query.length)
+                    else -> {
+                        val shared = words.count { w -> name.split(" ").contains(w) }
+                        if (shared > 0) shared * 10 else 0
+                    }
+                }
+                if (score > bestScore) { bestScore = score; best = station }
+            }
+        }
+        return best
     }
 
     private fun playlistKey(name: String): String =
