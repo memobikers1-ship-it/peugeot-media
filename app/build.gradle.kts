@@ -6,11 +6,11 @@ android {
     namespace = "cl.peugeotmedia"
     compileSdk = 35
     defaultConfig {
-        applicationId = "cl.peugeotmedia"
+        applicationId = "cl.roadmusic.player"
         minSdk = 23
         targetSdk = 35
-        versionCode = 104
-        versionName = "0.9.83"
+        versionCode = 1
+        versionName = "1.0.0"
     }
     signingConfigs {
         create("release") {
