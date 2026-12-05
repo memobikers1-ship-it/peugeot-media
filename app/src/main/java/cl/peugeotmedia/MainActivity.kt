@@ -64,8 +64,8 @@ class MainActivity : Activity() {
     private val cLine = Color.parseColor("#262B33")
     private val cText = Color.parseColor("#F2F3F5")
     private val cMuted = Color.parseColor("#9AA1AD")
-    private val cAccent = Color.parseColor("#FFB020")
-    private val cOnAccent = Color.parseColor("#1A1305")
+    private val cAccent = Color.parseColor("#B000F5")
+    private val cOnAccent = Color.parseColor("#FFFFFF")
     private val cGreen = Color.parseColor("#1DB954")
     private val badgeColors = intArrayOf(
         Color.parseColor("#1F5A99"), Color.parseColor("#8A2B2B"), Color.parseColor("#23694A"),
@@ -286,17 +286,17 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(18), dp(20), dp(6))
         }
         val logo = ImageView(this).apply {
-            setImageResource(R.drawable.logo_header)
+            setImageResource(R.drawable.ic_launcher_legacy)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "On The Road Media"
+            contentDescription = "AURYX"
         }
         header.addView(logo, LinearLayout.LayoutParams(dp(56), dp(56)))
         val titles = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, 0, 0)
         }
-        titles.addView(label("On The Road", 20f, cText, true))
-        titles.addView(label("MEDIA", 11f, cAccent, true).apply { letterSpacing = 0.25f })
+        titles.addView(label("AURYX", 20f, cText, true))
+        
         header.addView(titles)
         root.addView(header)
         headerView = header
@@ -3688,7 +3688,7 @@ class MainActivity : Activity() {
         col.addView(label("Ajustes", 20f, cText, true), lp(b = 12))
 
         val about = card()
-        about.addView(label("On The Road Media", 16f, cText, true))
+        about.addView(label("AURYX", 16f, cText, true))
         about.addView(label("Versión $currentVersion", 13f, cMuted).apply { setPadding(0, dp(4), 0, 0) })
         col.addView(about, lp(b = 12))
 
@@ -3708,7 +3708,7 @@ class MainActivity : Activity() {
             label(
                 "1. En la app de Android Auto, toca 10 veces en \"Versión\" para activar el modo desarrollador.\n" +
                     "2. En el menú ⋮ abre \"Ajustes de desarrollador\" y activa \"Fuentes desconocidas\".\n" +
-                    "3. Conecta el celular al auto y busca On The Road Media entre las apps de música.",
+                    "3. Conecta el celular al auto y busca AURYX entre las apps de música.",
                 13f, cMuted
             ).apply {
                 setPadding(0, dp(8), 0, 0)
