@@ -28,17 +28,22 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Prepare Android SDK
-        run: |
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          sdkmanager --version
-          yes | sdkmanager --licenses
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools, platforms;android-35, build-tools;35.0.0
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
-      - name: Assemble debug APK and run unit tests
+      - name: Assemble RoadMusic commercial debug APK and run unit tests
         run: gradle -p roadmusic-commercial :app:assembleDebug :app:testDebugUnitTest
+
+      - name: Upload RoadMusic commercial debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: roadmusic-commercial-debug-apk
+          path: roadmusic-commercial/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
