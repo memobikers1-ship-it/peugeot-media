@@ -15,7 +15,7 @@
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher_legacy"
         android:roundIcon="@drawable/ic_launcher_legacy"
-        android:label="AURYX"
+        android:label="Audyx"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="true">
         <meta-data
