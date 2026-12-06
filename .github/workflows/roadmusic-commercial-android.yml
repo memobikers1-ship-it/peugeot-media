@@ -40,7 +40,7 @@ jobs:
           gradle-version: "8.9"
 
       - name: Assemble RoadMusic commercial debug APK and run unit tests
-        run: gradle -p roadmusic-commercial :app:assembleDebug :app:testDebugUnitTest
+        run: gradle -p roadmusic-commercial -Pandroid.useAndroidX=true :app:assembleDebug :app:testDebugUnitTest
 
       - name: Upload RoadMusic commercial debug APK
         uses: actions/upload-artifact@v4
