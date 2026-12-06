@@ -3692,6 +3692,26 @@ class MainActivity : Activity() {
         about.addView(label("Versión $currentVersion", 13f, cMuted).apply { setPadding(0, dp(4), 0, 0) })
         col.addView(about, lp(b = 12))
 
+        val djPrefs = getSharedPreferences("auryx_dj", MODE_PRIVATE)
+        val djCard = card()
+        val djRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val djText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        djText.addView(label("AURYX DJ", 16f, cText, true))
+        djText.addView(label("Locutor entre canciones · voz en español", 12f, cMuted).apply {
+            setPadding(0, dp(4), 0, 0)
+        })
+        djRow.addView(djText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val djSwitch = Switch(this).apply {
+            isChecked = djPrefs.getBoolean("enabled", true)
+            setOnCheckedChangeListener { _, enabled -> djPrefs.edit().putBoolean("enabled", enabled).apply() }
+        }
+        djRow.addView(djSwitch)
+        djCard.addView(djRow)
+        col.addView(djCard, lp(b = 12))
+
         val update = label("Buscar actualizaciones", 15f, cText, true).apply {
             setPadding(dp(16), dp(16), dp(16), dp(16))
             background = ripple(rounded(cSurface, 16, cLine))
