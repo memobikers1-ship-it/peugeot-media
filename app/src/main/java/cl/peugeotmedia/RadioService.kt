@@ -40,11 +40,13 @@ import java.util.concurrent.Executors
 
 class RadioService : MediaLibraryService() {
     private var librarySession: MediaLibrarySession? = null
+    private lateinit var auryxDj: AuryxDj
     private val executor: ExecutorService = Executors.newCachedThreadPool()
     private val fallbacks = ConcurrentHashMap<String, ConcurrentLinkedQueue<String>>()
 
     override fun onCreate() {
         super.onCreate()
+        auryxDj = AuryxDj(this)
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setUserAgent("OnTheRoadMedia/0.7")
@@ -79,7 +81,13 @@ class RadioService : MediaLibraryService() {
                 if (spotify) startPolling()
                 val id = mediaItem?.mediaId
                 if (id != null && Stations.byId(id) != null) PlayStats.hit(this@RadioService, "radio:$id")
-                if (id != null && id.startsWith(RM_TRACK_PREFIX)) PlayStats.hit(this@RadioService, "rm:" + id.removePrefix(RM_TRACK_PREFIX))
+                if (id != null && id.startsWith(RM_TRACK_PREFIX)) {
+                    PlayStats.hit(this@RadioService, "rm:" + id.removePrefix(RM_TRACK_PREFIX))
+                    val metadata = mediaItem?.mediaMetadata
+                    auryxDj.onTrackChanged(id, metadata?.title?.toString().orEmpty(), metadata?.artist?.toString().orEmpty(), exo.isPlaying,
+                        pauseMusic = { remotePlayer?.pause() },
+                        resumeMusic = { if (!closed) remotePlayer?.play() })
+                }
                 if (id != null && (spotify || Stations.byId(id) != null)) {
                     getSharedPreferences("last_play", MODE_PRIVATE).edit().putString("id", id).apply()
                 }
@@ -96,6 +104,7 @@ class RadioService : MediaLibraryService() {
     override fun onDestroy() {
         closed = true
         mainHandler.removeCallbacksAndMessages(null)
+        if (::auryxDj.isInitialized) auryxDj.release()
         librarySession?.let {
             it.player.release()
             it.release()
@@ -178,6 +187,13 @@ class RadioService : MediaLibraryService() {
             if (state == null || !onSpotify()) return
             val item = state.optJSONObject("item")
             if (item != null) {
+                val trackKey = item.optString("uri").ifBlank { item.optString("id") }
+                val trackTitle = item.optString("name")
+                val artistArray = item.optJSONArray("artists")
+                val trackArtist = if (artistArray == null) "" else
+                    (0 until artistArray.length()).mapNotNull { artistArray.optJSONObject(it)?.optString("name") }.joinToString(", ")
+                auryxDj.onTrackChanged(trackKey, trackTitle, trackArtist, state.optBoolean("is_playing", false),
+                    pauseMusic = { pause() }, resumeMusic = { if (!closed) play() })
                 val duration = item.optLong("duration_ms", -1L)
                 spDuration = if (duration > 0) duration else C.TIME_UNSET
                 val name = item.optString("name")
