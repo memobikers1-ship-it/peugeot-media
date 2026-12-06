@@ -1,12 +1,16 @@
 package cl.roadmusic
 
-/** Applies the personalized cadence and selects one original line at a safe queue boundary. */
+/** Applies personalized cadence and speaks only while the player is between tracks. */
 class RoadMusicDjSession(
     private val controller: RoadMusicDjController,
     private val preferences: RoadMusicDjPreferences,
     private val scripts: RoadMusicDjScriptGenerator = RoadMusicDjScriptGenerator()
 ) {
-    fun onTrackBoundary(context: DjListeningContext, resumeQueue: () -> Unit): Boolean {
+    fun onTrackBoundary(
+        context: DjListeningContext,
+        pauseQueue: () -> Unit,
+        resumeQueue: () -> Unit
+    ): Boolean {
         if (!controller.canSpeakNow() || !preferences.enabled) return false
 
         val now = System.currentTimeMillis()
@@ -15,11 +19,17 @@ class RoadMusicDjSession(
             return false
         }
 
-        val script = scripts.next(context)
-        if (preferences.wasRecentlyUsed(script.id)) return false
-
+        // Avoid repeating the same line: select another eligible script instead of
+        // silently skipping the entire DJ segment.
+        val script = scripts.next(context, preferences.lastScriptId)
+        pauseQueue()
         val accepted = controller.speakAtSafeBoundary(script.text, resumeQueue)
-        if (accepted) preferences.markUsed(script.id, now)
+        if (accepted) {
+            preferences.markUsed(script.id, now)
+        } else {
+            // Never leave playback paused if speech could not be queued.
+            resumeQueue()
+        }
         return accepted
     }
 }
