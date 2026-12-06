@@ -18,8 +18,8 @@ class RoadMusicDjPreferences(context: Context) {
         get() = prefs.getLong("last_spoken_at", 0L)
         set(value) { prefs.edit().putLong("last_spoken_at", value).apply() }
 
-    fun wasRecentlyUsed(scriptId: String): Boolean =
-        prefs.getString("last_script_id", null) == scriptId
+    val lastScriptId: String?
+        get() = prefs.getString("last_script_id", null)
 
     fun markUsed(scriptId: String, at: Long = System.currentTimeMillis()) {
         prefs.edit().putString("last_script_id", scriptId).putLong("last_spoken_at", at).apply()
