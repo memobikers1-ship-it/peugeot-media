@@ -288,14 +288,14 @@ class MainActivity : Activity() {
         val logo = ImageView(this).apply {
             setImageResource(R.drawable.ic_launcher_legacy)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "AURYX"
+            contentDescription = "Audyx"
         }
         header.addView(logo, LinearLayout.LayoutParams(dp(56), dp(56)))
         val titles = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, 0, 0)
         }
-        titles.addView(label("AURYX", 20f, cText, true))
+        titles.addView(label("Audyx", 20f, cText, true))
         
         header.addView(titles)
         root.addView(header)
@@ -3688,7 +3688,7 @@ class MainActivity : Activity() {
         col.addView(label("Ajustes", 20f, cText, true), lp(b = 12))
 
         val about = card()
-        about.addView(label("AURYX", 16f, cText, true))
+        about.addView(label("Audyx", 16f, cText, true))
         about.addView(label("Versión $currentVersion", 13f, cMuted).apply { setPadding(0, dp(4), 0, 0) })
         col.addView(about, lp(b = 12))
 
@@ -3708,7 +3708,7 @@ class MainActivity : Activity() {
             label(
                 "1. En la app de Android Auto, toca 10 veces en \"Versión\" para activar el modo desarrollador.\n" +
                     "2. En el menú ⋮ abre \"Ajustes de desarrollador\" y activa \"Fuentes desconocidas\".\n" +
-                    "3. Conecta el celular al auto y busca AURYX entre las apps de música.",
+                    "3. Conecta el celular al auto y busca Audyx entre las apps de música.",
                 13f, cMuted
             ).apply {
                 setPadding(0, dp(8), 0, 0)
@@ -3744,7 +3744,7 @@ class MainActivity : Activity() {
                 connection.setRequestProperty("Cache-Control", "no-cache, no-store")
                 connection.setRequestProperty("Pragma", "no-cache")
                 connection.setRequestProperty("Accept", "application/vnd.github+json")
-                connection.setRequestProperty("User-Agent", "OnTheRoadMedia")
+                connection.setRequestProperty("User-Agent", "Audyx")
                 val data = connection.inputStream.bufferedReader().use { it.readText() }
                 connection.disconnect()
                 val latest = JSONObject(data).getString("tag_name").trim().removePrefix("v")
@@ -3753,7 +3753,7 @@ class MainActivity : Activity() {
                     setUpdateText(if (newer) "Nueva actualización disponible · $latest" else "Buscar actualizaciones")
                     if (newer) AlertDialog.Builder(this)
                         .setTitle("Nueva actualización disponible")
-                        .setMessage("On The Road Media $latest está disponible. ¿Quieres descargarla e instalarla?")
+                        .setMessage("Audyx $latest está disponible. ¿Quieres descargarla e instalarla?")
                         .setNegativeButton("Más tarde", null)
                         .setPositiveButton("Actualizar ahora") { _, _ -> downloadUpdate(latest) }
                         .show()
@@ -3783,7 +3783,7 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
                 AlertDialog.Builder(this)
                     .setTitle("Permitir instalación")
-                    .setMessage("Activa 'Permitir instalar aplicaciones' para On The Road Media y vuelve a tocar Actualizar.")
+                    .setMessage("Activa 'Permitir instalar aplicaciones' para Audyx y vuelve a tocar Actualizar.")
                     .setPositiveButton("Abrir ajustes") { _, _ ->
                         startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
                     }
@@ -3791,7 +3791,7 @@ class MainActivity : Activity() {
                 return
             }
             val request = DownloadManager.Request(Uri.parse(apkUrl))
-                .setTitle("On The Road Media $version")
+                .setTitle("Audyx $version")
                 .setDescription("Descargando actualización")
                 .setMimeType("application/vnd.android.package-archive")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
@@ -3817,7 +3817,7 @@ class MainActivity : Activity() {
         downloadedId = prefs.getLong("download_id", -1L)
         AlertDialog.Builder(this)
             .setTitle("Actualización lista")
-            .setMessage("On The Road Media $version ya se descargó. Toca Instalar para actualizar.")
+            .setMessage("Audyx $version ya se descargó. Toca Instalar para actualizar.")
             .setNegativeButton("Más tarde", null)
             .setPositiveButton("Instalar") { _, _ -> installDownloadedApk() }
             .show()
