@@ -1,31 +1,30 @@
-# RoadMusic Comercial — RoadMusic DJ (alpha)
+# RoadMusic Comercial — primera alpha reproducible
 
-This is a separate Android application project under `roadmusic-commercial/`. It does not change the existing `app/` project or the stable `main` branch.
+Proyecto Android independiente en `roadmusic-commercial/`. No modifica la app estable ni la rama `main`.
 
-## DJ profile selected
-- Deep male-radio style: Spanish (Chile), slower delivery, lower pitch, prefer a provider voice labelled male when available.
-- Personalized cadence: do not narrate every track. The local preference default is at least 12 minutes between comments.
-- Original Spanish scripts, not copied from Spotify DJ.
-- Local preferences; no mandatory account.
+## Decisiones de producto
+- Biblioteca local de archivos musicales del teléfono.
+- Radios autorizadas como módulo de la primera versión (integración de fuentes pendiente).
+- Sin cuenta obligatoria; biblioteca guardada localmente.
+- Identificador de aplicación: `cl.roadmusic`.
 
-## Current implementation
-- Standalone Android application shell (`applicationId = cl.roadmusic`).
-- `RoadMusicDjController`: Android TextToSpeech initialization, voice selection fallback, speech callbacks, safe-boundary API, mute/enable support.
-- `RoadMusicDjPreferences`: local enable state, cadence setting and last-spoken metadata.
-- `RoadMusicDjScriptGenerator`: original comment templates based only on supplied listening context.
-- `RoadMusicDjPlaybackCoordinator`: adapter contract to pause/resume the commercial app's existing queue at track boundaries.
-- `RoadMusicDjSession`: enforces cadence, avoids repeating the previous line, pauses before speech and resumes after the utterance callback (including speech error completion).
-- Demo button to verify that device TTS can speak.
+## Implementado en esta alpha
+- Reproductor local basado en AndroidX Media3 / ExoPlayer.
+- Selector del sistema Android para agregar uno o varios archivos de audio.
+- Persistencia local de la cola mediante permisos URI persistentes cuando el proveedor los permite.
+- Controles reproducir/pausar, anterior/siguiente y selección de pista desde la biblioteca.
+- Interfaz oscura con acento violeta.
+- Motor experimental RoadMusic DJ con voz TTS y controles de prueba.
 
-## Player integration contract
-1. Implement `RoadMusicDjPlaybackPort` using the commercial app's existing player controller.
-2. Build a `DjListeningContext` from actual local library/history data; never fabricate listening statistics.
-3. Call `RoadMusicDjPlaybackCoordinator.onTrackEnded(context)` after the current track ends and before the next item starts.
-4. The coordinator pauses the existing queue, speaks once, then resumes it. Do not create a second music player.
-5. For Android Auto, keep transport/session ownership in the existing MediaSession service and route pause/resume through that same owner.
+## Próximos pasos
+1. Validar formatos y permisos de biblioteca en dispositivos reales.
+2. Incorporar MediaLibraryService / MediaSession para controles de notificación, pantalla bloqueada y Android Auto.
+3. Añadir catálogo de radios autorizadas con URLs verificadas y metadatos.
+4. Pulir mini-reproductor, búsqueda, favoritos y playlists persistentes.
+5. Integrar DJ en los límites reales entre pistas, usando contexto real de reproducción.
 
-## Current limitations
-The adapter is now defined, but no production player is present in this standalone alpha yet, so it is not wired to real playback. Spotify history access, artist recommendation intelligence, Android Auto UI approval, and a tested APK remain unverified. Device voice availability and voice gender depend on the installed Android TTS engine.
+## Limitaciones conocidas
+Esta alpha reproduce archivos seleccionados por el usuario. Todavía no implementa escaneo automático de todo el almacenamiento, radios en streaming ni integración certificada de Android Auto. La locución DJ es una prueba independiente y aún no está conectada al flujo real de reproducción.
 
-## Build
-Open this folder in Android Studio with Android Gradle Plugin 8.7.3 and Kotlin 2.0.21. The Android SDK 35 and JDK 17 are required.
+## Compilación
+Android Gradle Plugin 8.7.3, Kotlin 2.0.21, SDK 35 y JDK 17.
