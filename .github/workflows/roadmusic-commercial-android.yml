@@ -1,0 +1,50 @@
+name: RoadMusic Commercial Android CI
+
+on:
+  push:
+    branches: [roadmusic-commercial-dj]
+    paths:
+      - "roadmusic-commercial/**"
+      - ".github/workflows/roadmusic-commercial-android.yml"
+  pull_request:
+    paths:
+      - "roadmusic-commercial/**"
+      - ".github/workflows/roadmusic-commercial-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install required Android SDK packages
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Assemble RoadMusic commercial debug APK and run unit tests
+        run: gradle -p roadmusic-commercial -Pandroid.useAndroidX=true :app:assembleDebug :app:testDebugUnitTest
+
+      - name: Upload RoadMusic commercial debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: roadmusic-commercial-debug-apk
+          path: roadmusic-commercial/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
