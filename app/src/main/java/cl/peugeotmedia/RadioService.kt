@@ -84,7 +84,7 @@ class RadioService : MediaLibraryService() {
                 if (id != null && id.startsWith(RM_TRACK_PREFIX)) {
                     PlayStats.hit(this@RadioService, "rm:" + id.removePrefix(RM_TRACK_PREFIX))
                     val metadata = mediaItem?.mediaMetadata
-                    auryxDj.onTrackChanged(id, metadata?.title?.toString().orEmpty(), metadata?.artist?.toString().orEmpty(), exo.isPlaying,
+                    auryxDj.onTrackChanged(id, metadata?.title?.toString().orEmpty(), metadata?.artist?.toString().orEmpty(), exo.playWhenReady,
                         pauseMusic = { remotePlayer?.pause() },
                         resumeMusic = { if (!closed) remotePlayer?.play() })
                 }
