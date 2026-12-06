@@ -9,8 +9,8 @@ android {
         applicationId = "cl.roadmusic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0-dj-alpha"
+        versionCode = 2
+        versionName = "1.0.1-local-player"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -22,5 +22,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.media3:media3-common:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
     testImplementation("junit:junit:4.13.2")
 }
